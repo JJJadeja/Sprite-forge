@@ -13,19 +13,23 @@ import {
   ShieldCheck,
   QrCode,
   Copy,
-  Github
+  Github,
+  FolderArchive
 } from 'lucide-react';
 import { downloadFile } from '../utils/exporters';
+import { downloadAppSourceZip } from '../utils/appSourceDownload';
 
 interface ApkBundleModalProps {
   onClose: () => void;
+  onOpenGitHubPush?: () => void;
 }
 
-export const ApkBundleModal: React.FC<ApkBundleModalProps> = ({ onClose }) => {
+export const ApkBundleModal: React.FC<ApkBundleModalProps> = ({ onClose, onOpenGitHubPush }) => {
   const [canInstallPWA, setCanInstallPWA] = useState<boolean>(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isPackaging, setIsPackaging] = useState<boolean>(false);
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
+  const [isDownloadingFullZip, setIsDownloadingFullZip] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
@@ -332,23 +336,65 @@ Android creates a standalone native WebAPK on your device with hardware accelera
                 <span>Under the <strong>Actions</strong> tab on your phone, download <strong className="text-purple-300">app-debug.apk</strong>!</span>
               </div>
             </div>
-            <a
-              href="https://github.com/new"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-lg shadow-purple-600/20 active:scale-95 transition-all"
-            >
-              <Github className="w-4 h-4" />
-              <span>Create New Repo on GitHub (Mobile or Desktop)</span>
-            </a>
+            {onOpenGitHubPush ? (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenGitHubPush();
+                }}
+                className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-lg shadow-purple-600/20 active:scale-95 transition-all"
+              >
+                <Github className="w-4 h-4" />
+                <span>Connect & Push All Files to GitHub</span>
+              </button>
+            ) : (
+              <a
+                href="https://github.com/new"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-lg shadow-purple-600/20 active:scale-95 transition-all"
+              >
+                <Github className="w-4 h-4" />
+                <span>Create New Repo on GitHub (Mobile or Desktop)</span>
+              </a>
+            )}
           </div>
 
-          {/* Option 4: Download Developer Config Bundle */}
+          {/* Option 4: Download Complete App Project ZIP */}
+          <div className="p-4 rounded-2xl bg-slate-950/80 border border-sky-500/40 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <FolderArchive className="w-4 h-4 text-sky-400" />
+                <span>Download Full SpriteForge App (.zip)</span>
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              Downloads every SpriteForge file and folder (<code className="text-sky-300">src/</code>, <code className="text-sky-300">public/</code>, <code className="text-sky-300">package.json</code>, <code className="text-sky-300">capacitor.config.json</code>, workflows) in one ZIP archive.
+            </p>
+            <button
+              disabled={isDownloadingFullZip}
+              onClick={async () => {
+                if (isDownloadingFullZip) return;
+                setIsDownloadingFullZip(true);
+                try {
+                  await downloadAppSourceZip();
+                } finally {
+                  setIsDownloadingFullZip(false);
+                }
+              }}
+              className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-xs transition-all disabled:opacity-50 active:scale-95"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isDownloadingFullZip ? 'Creating ZIP...' : 'Download All Files (.zip)'}</span>
+            </button>
+          </div>
+
+          {/* Option 5: Download Developer Config Bundle */}
           <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                 <FileCode className="w-4 h-4 text-slate-400" />
-                <span>Method 4: Download Gradle & Config Bundle</span>
+                <span>Android Gradle & Config Bundle</span>
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mb-2 leading-relaxed">

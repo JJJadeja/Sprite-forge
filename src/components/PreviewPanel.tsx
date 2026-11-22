@@ -138,23 +138,25 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 
   if (collapsed) {
     return (
-      <div className="absolute top-14 right-4 z-20">
+      <div className="absolute top-3 right-3 z-20">
         <button
           onClick={() => setCollapsed(false)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 rounded-xl text-xs font-medium text-slate-300 shadow-xl backdrop-blur-md"
+          title="Open Live Animation Preview"
+          aria-label="Open Preview"
+          className="flex items-center gap-1.5 px-2.5 py-2 bg-slate-900/90 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-medium text-slate-300 shadow-xl backdrop-blur-md active:scale-95 transition-all"
         >
           <Play className="w-3.5 h-3.5 text-sky-400" />
-          <span>Show Preview</span>
+          <span className="hidden sm:inline">Preview</span>
         </button>
       </div>
     );
   }
 
   return (
-    <div className="absolute top-14 right-4 z-20 bg-slate-900/95 border border-slate-800 rounded-2xl p-2.5 shadow-2xl backdrop-blur-md w-60 select-none text-xs">
+    <div className="absolute top-3 right-3 z-20 bg-slate-900/95 border border-slate-800 rounded-2xl p-2.5 shadow-2xl backdrop-blur-md w-56 sm:w-60 select-none text-xs">
       {/* Header Tabs */}
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
-        <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800/80">
+        <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
           <button
             onClick={() => setActiveTab('anim')}
             title="Animation Preview"
@@ -186,7 +188,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 
         <button
           onClick={() => setCollapsed(true)}
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
           title="Minimize Preview"
         >
           <Minimize2 className="w-3.5 h-3.5" />
@@ -194,7 +196,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
       </div>
 
       {/* Main Preview Screen */}
-      <div className="flex items-center justify-center checker-bg rounded-xl p-2 min-h-[140px] border border-slate-800/80 overflow-hidden">
+      <div className="flex items-center justify-center checker-bg rounded-xl p-2 min-h-[132px] border border-slate-800 overflow-hidden">
         {activeTab === 'anim' && (
           <canvas
             ref={canvasRef}
@@ -229,7 +231,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           <>
             <button
               onClick={() => setIsPlaying(!isPlaying)}
-              className="flex items-center gap-1 text-slate-300 hover:text-white"
+              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-800/80 text-slate-200 hover:text-white font-medium"
             >
               {isPlaying ? <Pause className="w-3 h-3 text-amber-400" /> : <Play className="w-3 h-3 text-sky-400" />}
               <span>{isPlaying ? 'Pause' : 'Play'}</span>
@@ -241,8 +243,8 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 <button
                   key={s}
                   onClick={() => setScale(s)}
-                  className={`px-1.5 py-0.5 rounded font-mono ${
-                    scale === s ? 'bg-sky-500 text-white font-bold' : 'hover:bg-slate-800 text-slate-400'
+                  className={`px-1.5 py-0.5 rounded font-mono tabular-nums ${
+                    scale === s ? 'bg-sky-500 text-white font-semibold' : 'hover:bg-slate-800 text-slate-400'
                   }`}
                 >
                   {s}x
@@ -251,9 +253,9 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
             </div>
           </>
         ) : activeTab === 'tile' ? (
-          <span className="font-mono text-[10px] text-slate-400">3×3 Seamless Tiling</span>
+          <span className="font-mono tabular-nums text-[10px] text-slate-400">3×3 Seamless Tile</span>
         ) : (
-          <span className="font-mono text-[10px] text-slate-400">Retro Platformer Mockup</span>
+          <span className="font-mono text-[10px] text-slate-400">Scene Mockup</span>
         )}
       </div>
     </div>

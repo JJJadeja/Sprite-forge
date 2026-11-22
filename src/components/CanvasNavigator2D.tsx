@@ -131,19 +131,19 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
 
   return (
     <div
-      className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 select-none pointer-events-auto"
+      className="absolute bottom-3 right-3 z-20 flex flex-col items-end gap-1.5 select-none pointer-events-auto"
       onPointerDown={e => e.stopPropagation()}
     >
       {/* Hand Mode Banner Prompt (when hand tool is active) */}
       {isHandMode && (
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-amber-500/20 border border-amber-500/50 text-amber-200 text-xs font-medium shadow-xl backdrop-blur-md animate-fade-in">
-          <Hand className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-          <span>Pan Drag Active: Drag canvas to pan</span>
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-medium shadow-lg backdrop-blur-md">
+          <Hand className="w-3.5 h-3.5 text-amber-400" />
+          <span>Pan Mode</span>
           <button
             onClick={onToggleHandMode}
-            className="ml-1 text-[10px] bg-amber-500/30 hover:bg-amber-500/50 text-amber-200 px-2 py-0.5 rounded-lg font-bold transition-colors"
+            className="text-[11px] bg-amber-500 text-slate-950 px-2 py-0.5 rounded-lg font-semibold transition-colors"
           >
-            Exit
+            Done
           </button>
         </div>
       )}
@@ -218,11 +218,11 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
                     transform: `translate(${joystick.knobOffset.x}px, ${joystick.knobOffset.y}px)`
                   }}
                 >
-                  <Compass className={`w-5 h-5 ${joystick.isActive ? 'text-white animate-spin' : 'text-sky-400'}`} />
+                  <Compass className={`w-5 h-5 ${joystick.isActive ? 'text-white' : 'text-sky-400'}`} />
                 </div>
               </div>
               <span className="text-[10px] text-slate-400 font-mono mt-1.5">
-                {joystick.isActive ? 'Panning smoothly 360°...' : 'Drag circle to pan 360°'}
+                {joystick.isActive ? 'Panning canvas...' : 'Drag circle to pan'}
               </span>
             </div>
           ) : (
@@ -414,15 +414,15 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
         </div>
       ) : (
         /* Compact Floating Navigation Bar */
-        <div className="flex items-center gap-1 bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 shadow-xl backdrop-blur-md">
+        <div className="flex items-center gap-0.5 bg-slate-900/90 border border-slate-800 rounded-xl p-1 shadow-xl backdrop-blur-md">
           {/* Zoom Out Button */}
           <button
             {...zoomOutPress}
             title="Zoom Out (Hold for continuous)"
             aria-label="Zoom Out"
-            className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 active:bg-sky-500 active:text-white transition-all touch-none select-none"
+            className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 active:bg-sky-500 active:text-white transition-all touch-none select-none"
           >
-            <Minus className="w-4 h-4 pointer-events-none" />
+            <Minus className="w-3.5 h-3.5 pointer-events-none" />
           </button>
 
           {/* Zoom Percentage / Presets Trigger */}
@@ -430,7 +430,7 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
             <button
               onClick={() => setShowZoomMenu(!showZoomMenu)}
               title="Select Zoom Preset"
-              className="px-2 py-1.5 rounded-xl text-xs font-mono font-bold text-sky-400 hover:bg-slate-800 transition-colors min-w-[3.5rem] text-center"
+              className="px-1.5 py-1 rounded-lg text-[11px] font-mono tabular-nums font-semibold text-sky-400 hover:bg-slate-800 transition-colors min-w-[3rem] text-center"
             >
               {zoomPercentage}%
             </button>
@@ -443,7 +443,7 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
                     onCenterCanvas();
                     setShowZoomMenu(false);
                   }}
-                  className="px-2 py-1 text-left text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg"
+                  className="px-2 py-1.5 text-left text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg"
                 >
                   Fit to Screen
                 </button>
@@ -454,7 +454,7 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
                       onSetZoom(preset.value);
                       setShowZoomMenu(false);
                     }}
-                    className={`px-2 py-1 text-left text-xs font-mono font-medium rounded-lg transition-colors ${
+                    className={`px-2 py-1 text-left text-xs font-mono tabular-nums font-medium rounded-lg transition-colors ${
                       zoom === preset.value
                         ? 'bg-sky-500 text-white font-bold'
                         : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -472,25 +472,25 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
             {...zoomInPress}
             title="Zoom In (Hold for continuous)"
             aria-label="Zoom In"
-            className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 active:bg-sky-500 active:text-white transition-all touch-none select-none"
+            className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 active:bg-sky-500 active:text-white transition-all touch-none select-none"
           >
-            <Plus className="w-4 h-4 pointer-events-none" />
+            <Plus className="w-3.5 h-3.5 pointer-events-none" />
           </button>
 
-          <div className="h-5 w-px bg-slate-800 mx-0.5" />
+          <div className="h-4 w-px bg-slate-800 mx-0.5" />
 
           {/* Hand Mode Toggle Button */}
           <button
             onClick={onToggleHandMode}
             title={isHandMode ? "Exit Pan Drag Mode" : "Touch Pan Drag Mode (One-Finger Pan)"}
             aria-label="Touch Pan Mode"
-            className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all active:scale-95 ${
+            className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-all active:scale-95 ${
               isHandMode
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-md ring-2 ring-amber-400/40'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <Hand className="w-4 h-4" />
+            <Hand className="w-3.5 h-3.5" />
           </button>
 
           {/* Center / Fit Button */}
@@ -498,19 +498,19 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
             onClick={onCenterCanvas}
             title="Fit to Screen"
             aria-label="Fit Canvas to Screen"
-            className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
-            <Maximize2 className="w-4 h-4" />
+            <Maximize2 className="w-3.5 h-3.5" />
           </button>
 
           {/* Expand Precision D-Pad Button */}
           <button
             onClick={() => setIsExpanded(true)}
-            title="Open On-Screen Panning Pad"
-            aria-label="Open D-Pad Navigator"
-            className="w-9 h-9 flex items-center justify-center rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 transition-all active:scale-95 shadow-xs"
+            title="Open Canvas Navigator Pad"
+            aria-label="Open Navigator Pad"
+            className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 transition-all active:scale-95"
           >
-            <Compass className="w-4 h-4" />
+            <Compass className="w-3.5 h-3.5" />
           </button>
         </div>
       )}

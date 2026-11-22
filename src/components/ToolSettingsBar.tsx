@@ -46,7 +46,8 @@ import {
   Activity,
   Paintbrush,
   Ghost,
-  Magnet
+  Magnet,
+  Pipette
 } from 'lucide-react';
 
 interface ToolSettingsBarProps {
@@ -70,6 +71,7 @@ interface ToolSettingsBarProps {
   canvasWidth?: number;
   canvasHeight?: number;
   activeColor?: string;
+  onOpenGridMenu?: () => void;
 }
 
 export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
@@ -92,7 +94,8 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
   activeLayerPixels,
   canvasWidth,
   canvasHeight,
-  activeColor
+  activeColor,
+  onOpenGridMenu
 }) => {
   const [isShapeMenuOpen, setIsShapeMenuOpen] = useState(false);
   const [isPresetsModalOpen, setIsPresetsModalOpen] = useState(false);
@@ -101,7 +104,7 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
   const [isPressureMenuOpen, setIsPressureMenuOpen] = useState(false);
   const [liveTestPressure, setLiveTestPressure] = useState<number | null>(null);
   return (
-    <div className="h-9 border-b border-slate-800/80 bg-slate-900/90 px-3 flex items-center justify-between gap-2 text-xs overflow-x-auto select-none backdrop-blur-sm transition-all duration-200">
+    <div className="h-10 border-b border-slate-800/80 bg-slate-900/90 px-3 flex items-center justify-between gap-2 text-xs overflow-x-auto select-none backdrop-blur-sm transition-all duration-200">
       {/* Left side: Context-sensitive tool options */}
       <div className="flex items-center gap-2 transition-opacity duration-150">
         {mode === '2d' ? (
@@ -213,6 +216,32 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
                   </button>
                 )}
               </div>
+            </div>
+          ) : activeTool === 'picker' ? (
+            /* Eyedropper Tool Status Bar */
+            <div className="flex items-center gap-2 py-0.5">
+              <span className="text-[10px] text-sky-400 font-bold px-1.5 py-0.5 bg-sky-500/15 rounded border border-sky-500/30 flex items-center gap-1">
+                <Pipette className="w-3 h-3 text-sky-400" />
+                <span>Eyedropper</span>
+              </span>
+
+              <div className="flex items-center gap-2 pl-1 pr-2 border-r border-slate-800">
+                <div 
+                  className="w-4 h-4 rounded-md border-2 border-white/90 shadow-sm shrink-0" 
+                  style={{ backgroundColor: settings.activeColor || '#ffffff' }}
+                />
+                <span className="font-mono text-[11px] font-bold text-white uppercase">
+                  {settings.activeColor || '#ffffff'}
+                </span>
+                <span className="text-[10px] text-slate-400 hidden sm:inline">
+                  (Click or drag on canvas to sample color)
+                </span>
+              </div>
+
+              <span className="text-[10px] text-slate-400 hidden md:flex items-center gap-1 font-mono">
+                <kbd className="px-1 py-0.2 bg-slate-800 rounded border border-slate-700 text-sky-300">I</kbd>
+                <span>Shortcut</span>
+              </span>
             </div>
           ) : (
             <>
@@ -422,12 +451,7 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
                   }`}
                 >
                   <LockTransparencyIcon locked={isTransparencyLocked} className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline">Lock Trans.</span>
-                  {isTransparencyLocked && (
-                    <span className="text-[9px] font-mono bg-amber-500/30 text-amber-200 px-1 py-0.2 rounded border border-amber-500/40">
-                      ON
-                    </span>
-                  )}
+                  <span className="hidden md:inline">Alpha Lock</span>
                 </button>
               </div>
             )}
@@ -437,10 +461,10 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
               <div className="relative flex items-center gap-1 pr-2 border-r border-slate-800">
                 <button
                   onClick={() => onUpdateSettings({ stabilization: !settings.stabilization })}
-                  title={settings.stabilization ? 'Stroke Stabilization: ON (Smooths out jittery pencil strokes with lazy-rope filter)' : 'Stroke Stabilization: OFF (Click to smooth out jittery strokes)'}
-                  className={`px-2 py-1 rounded-md flex items-center gap-1.5 transition-all active:scale-95 text-[11px] font-medium ${
+                  title={settings.stabilization ? 'Stroke Stabilization: ON (Smooths out jittery pencil strokes)' : 'Stroke Stabilization: OFF (Click to smooth out jittery strokes)'}
+                  className={`px-2 py-1 rounded-md flex items-center gap-1.5 transition-all active:scale-95 text-[11px] font-medium whitespace-nowrap ${
                     settings.stabilization
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                       : 'text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent'
                   }`}
                 >
@@ -448,7 +472,7 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
                   <span className="hidden sm:inline">Stabilizer</span>
                   <span className="sm:hidden">Smooth</span>
                   {settings.stabilization && (
-                    <span className="text-[10px] font-mono text-emerald-300 font-bold bg-emerald-500/25 px-1 py-0.2 rounded border border-emerald-500/30">
+                    <span className="text-[10px] font-mono tabular-nums text-emerald-300 font-semibold">
                       {settings.stabilizationWeight || 6}
                     </span>
                   )}
@@ -623,19 +647,14 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
                       ? 'Pressure Sensitivity: ON (Stylus/Touch dynamic size & opacity)'
                       : 'Pressure Sensitivity: OFF (Click to enable stylus force/pressure)'
                   }
-                  className={`px-2 py-1 rounded-md flex items-center gap-1.5 transition-all active:scale-95 text-[11px] font-medium ${
+                  className={`px-2 py-1 rounded-md flex items-center gap-1.5 transition-all active:scale-95 text-[11px] font-medium whitespace-nowrap ${
                     settings.pressureSensitivity
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-xs'
+                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
                       : 'text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent'
                   }`}
                 >
                   <Gauge className={`w-3.5 h-3.5 ${settings.pressureSensitivity ? 'text-sky-400' : 'text-slate-400'}`} />
                   <span>Pressure</span>
-                  {settings.pressureSensitivity && (
-                    <span className="text-[10px] font-mono text-sky-300 font-bold bg-sky-500/20 px-1 py-0.2 rounded border border-sky-500/30">
-                      ON
-                    </span>
-                  )}
                 </button>
 
                 {/* Pressure Settings Popover Trigger */}
@@ -949,13 +968,13 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
       <div className="flex items-center gap-1.5 shrink-0">
         {mode === '2d' && (
           <>
-            {/* Onion Skinning Toggle */}
+            {/* Quick Onion Skinning Toggle */}
             <button
               onClick={() => onUpdateSettings({ onionSkin: !settings.onionSkin })}
-              className={`p-1 rounded-md transition-colors ${
+              className={`h-7 px-2 rounded-lg transition-colors flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap border ${
                 settings.onionSkin
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-xs'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                  : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
               title={
                 settings.onionSkin
@@ -964,25 +983,12 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
               }
             >
               <Ghost className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Onion</span>
             </button>
 
-            <div className="w-px h-4 bg-slate-800/80 mx-0.5" />
+            <div className="w-px h-4 bg-slate-800 mx-0.5" />
 
-            {/* Grid Visibility Toggle Button */}
-            <button
-              onClick={() => onUpdateSettings({ gridVisible: !settings.gridVisible })}
-              className={`px-1.5 py-1 rounded-md transition-all flex items-center gap-1 text-[11px] font-medium ${
-                settings.gridVisible
-                  ? 'bg-sky-500/20 text-sky-400 border border-sky-500/40 shadow-sm'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-              title={settings.gridVisible ? 'Hide Grid' : 'Show Grid'}
-            >
-              <Grid3X3 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Grid</span>
-            </button>
-
-            {/* Snap to Grid Global Toggle Button */}
+            {/* Snap Quick Toggle */}
             <button
               onClick={() => {
                 const nextSnap = !settings.snapToGrid;
@@ -995,102 +1001,37 @@ export const ToolSettingsBar: React.FC<ToolSettingsBarProps> = ({
                   ...(nextSnap && !settings.gridVisible ? { gridVisible: true } : {})
                 });
               }}
-              className={`px-1.5 py-1 rounded-md transition-all flex items-center gap-1 text-[11px] font-medium ${
+              className={`h-7 px-2 rounded-lg transition-all flex items-center gap-1 text-[11px] font-medium whitespace-nowrap border ${
                 settings.snapToGrid
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                  : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
-              title={
-                settings.snapToGrid
-                  ? `Snap to Grid: ON (${settings.gridSpacing && settings.gridSpacing > 1 ? settings.gridSpacing : 8}px spacing - Shift+S)`
-                  : 'Snap to Grid: OFF (Click to snap shapes to grid - Shift+S)'
-              }
+              title="Snap Shapes & Selection to Grid (Shift+S)"
             >
               <Magnet className={`w-3.5 h-3.5 ${settings.snapToGrid ? 'text-emerald-400' : 'text-slate-400'}`} />
-              <span className="hidden sm:inline">Snap</span>
+              <span className="hidden md:inline">Snap</span>
             </button>
 
-            {/* Grid Spacing Slider Control */}
-            <div 
-              className="flex items-center gap-1 bg-slate-800/60 px-2 py-0.5 rounded-md border border-slate-700/60"
-              title={`Grid Spacing: ${settings.gridSpacing ?? 1}px`}
-            >
-              <span className="text-[10px] text-slate-400 font-medium hidden md:inline">Space:</span>
-              <input
-                type="range"
-                min="1"
-                max="32"
-                step="1"
-                value={settings.gridSpacing ?? 1}
-                onChange={(e) => {
-                  const val = Math.max(1, parseInt(e.target.value, 10) || 1);
-                  onUpdateSettings({ 
-                    gridSpacing: val,
-                    gridVisible: true 
-                  });
-                }}
-                className="w-14 sm:w-16 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-500"
-              />
-              <span className="text-[10px] font-mono font-bold text-sky-400 min-w-[24px] text-right">
-                {settings.gridSpacing ?? 1}px
-              </span>
-
-              {/* Quick Spacing Preset Pills */}
-              <div className="hidden lg:flex items-center gap-0.5 ml-0.5 border-l border-slate-700/60 pl-1">
-                {[1, 4, 8, 16, 32].map(px => (
-                  <button
-                    key={px}
-                    onClick={() => onUpdateSettings({ gridSpacing: px, gridVisible: true })}
-                    title={`Set grid to ${px}px spacing`}
-                    className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold transition-all ${
-                      (settings.gridSpacing ?? 1) === px
-                        ? 'bg-sky-500 text-white font-bold'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-700'
-                    }`}
-                  >
-                    {px}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Grid Opacity Slider Control */}
-            <div 
-              className="flex items-center gap-1 bg-slate-800/60 px-2 py-0.5 rounded-md border border-slate-700/60"
-              title={`Grid Opacity: ${Math.round((settings.gridOpacity ?? 0.25) * 100)}%`}
-            >
-              <span className="text-[10px] text-slate-400 font-medium hidden md:inline">Opacity:</span>
-              <input
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.05"
-                value={settings.gridOpacity ?? 0.25}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  onUpdateSettings({ 
-                    gridOpacity: val,
-                    gridVisible: true 
-                  });
-                }}
-                className="w-14 sm:w-16 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-500"
-              />
-              <span className="text-[10px] font-mono font-bold text-sky-400 min-w-[28px] text-right">
-                {Math.round((settings.gridOpacity ?? 0.25) * 100)}%
-              </span>
-            </div>
-
-            {/* Tile 16x16 Grid Toggle */}
+            {/* Clean Grid & View Menu Trigger */}
             <button
-              onClick={() => onUpdateSettings({ tileGridVisible: !settings.tileGridVisible })}
-              className={`p-1 rounded-md transition-colors ${
-                settings.tileGridVisible
-                  ? 'bg-slate-800 text-amber-400 border border-slate-700'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              onClick={onOpenGridMenu}
+              className={`h-7 px-2.5 rounded-lg transition-all flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap border ${
+                settings.gridVisible
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
+                  : 'bg-slate-800/70 border-slate-700/60 text-slate-300 hover:text-white'
               }`}
-              title="Tile Grid (16x16 boundaries)"
+              title="Open Grid, Tile Boundaries & Backdrop Settings"
             >
-              <Columns className="w-3.5 h-3.5" />
+              <Grid3X3 className="w-3.5 h-3.5 text-sky-400" />
+              <span className="font-mono tabular-nums">
+                {settings.gridVisible ? `${settings.gridSpacing ?? 1}px` : 'Grid Off'}
+              </span>
+              {settings.tileGridVisible && (
+                <span className="text-[10px] font-mono tabular-nums text-amber-300">
+                  · T{settings.tileGridSize}
+                </span>
+              )}
+              <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
           </>
         )}

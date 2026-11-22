@@ -271,3 +271,45 @@ export function fadePixelColor(existingColor: string | undefined, remainingFacto
   if (newA <= 0.04) return '';
   return formatRgba(dst.r, dst.g, dst.b, newA);
 }
+
+// Blends incoming color onto existing pixel using stroke overlay/compositing mode
+export function blendPixelWithMode(
+  existingColor: string | undefined,
+  incomingColor: string,
+  incomingAlpha: number,
+  mode: 'normal' | 'alpha-lock' | 'overlay' | 'screen' | 'multiply' = 'normal'
+): string {
+  if (mode === 'alpha-lock' && (!existingColor || existingColor === '')) {
+    return '';
+  }
+  if (mode === 'normal' || mode === 'alpha-lock' || !existingColor || existingColor === '') {
+    return incomingAlpha >= 0.99 && (!existingColor || existingColor === '' || mode === 'normal')
+      ? (incomingAlpha >= 0.99 ? incomingColor : blendPixelColor(existingColor, incomingColor, incomingAlpha))
+      : blendPixelColor(existingColor, incomingColor, incomingAlpha);
+  }
+
+  const inc = parseColor(incomingColor);
+  const dst = parseColor(existingColor);
+  const srcA = Math.max(0, Math.min(1, incomingAlpha * inc.a));
+  if (srcA <= 0.01) return existingColor;
+
+  const mixChannel = (b: number, s: number): number => {
+    const bn = b / 255;
+    const sn = s / 255;
+    if (mode === 'multiply') return bn * sn * 255;
+    if (mode === 'screen') return (1 - (1 - bn) * (1 - sn)) * 255;
+    // 'overlay'
+    return (bn < 0.5 ? 2 * bn * sn : 1 - 2 * (1 - bn) * (1 - sn)) * 255;
+  };
+
+  const blendedR = mixChannel(dst.r, inc.r);
+  const blendedG = mixChannel(dst.g, inc.g);
+  const blendedB = mixChannel(dst.b, inc.b);
+
+  const r = dst.r + (blendedR - dst.r) * srcA;
+  const g = dst.g + (blendedG - dst.g) * srcA;
+  const b = dst.b + (blendedB - dst.b) * srcA;
+
+  return formatRgba(r, g, b, dst.a);
+}
+

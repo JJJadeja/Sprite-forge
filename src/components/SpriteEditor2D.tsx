@@ -21,10 +21,12 @@ import {
   EyeOff,
   Disc,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Pipette
 } from 'lucide-react';
 import { KeyframeMorphModal } from './KeyframeMorphModal';
 import { CanvasNavigator2D } from './CanvasNavigator2D';
+import { RadialBrushMenu } from './RadialBrushMenu';
 import { getSnappedShapeCoords, getEffectiveGridSpacing } from '../utils/gridSnapping';
 
 interface SpriteEditor2DProps {
@@ -71,7 +73,7 @@ interface SpriteEditor2DProps {
 
 
 import { getBrushOffsets } from '../utils/brushShapes';
-import { blendPixelColor, fadePixelColor } from '../utils/colorUtils';
+import { blendPixelWithMode, fadePixelColor, parseColor } from '../utils/colorUtils';
 import { mapBlendModeToCompositeOperation } from '../utils/blendModes';
 
 export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
@@ -172,9 +174,33 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
   const [showLockedToast, setShowLockedToast] = useState<boolean>(false);
   const lockedToastTimer = useRef<NodeJS.Timeout | null>(null);
 
+  // Eyedropper sampled color feedback toast
+  const [sampledColorToast, setSampledColorToast] = useState<{ color: string; x: number; y: number } | null>(null);
+  const sampledColorTimer = useRef<NodeJS.Timeout | null>(null);
+
+  // Radial Brush Size Menu (on canvas long-press for pencil & eraser)
+  const [radialMenu, setRadialMenu] = useState<{
+    isOpen: boolean;
+    screenX: number;
+    screenY: number;
+    canvasX: number;
+    canvasY: number;
+  }>({
+    isOpen: false,
+    screenX: 0,
+    screenY: 0,
+    canvasX: 0,
+    canvasY: 0
+  });
+  const longPressTimer = useRef<NodeJS.Timeout | null>(null);
+  const longPressStartPos = useRef<{ clientX: number; clientY: number } | null>(null);
+  const isLongPressTriggered = useRef<boolean>(false);
+
   useEffect(() => {
     return () => {
       if (lockedToastTimer.current) clearTimeout(lockedToastTimer.current);
+      if (sampledColorTimer.current) clearTimeout(sampledColorTimer.current);
+      if (longPressTimer.current) clearTimeout(longPressTimer.current);
     };
   }, []);
 
@@ -304,15 +330,26 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     return { x, y };
   }, [width, height, pan.x, pan.y, zoom]);
 
-  // Sample composite color at (x, y)
-  const sampleColorAt = (x: number, y: number) => {
-    for (let i = currentFrame.layers.length - 1; i >= 0; i--) {
-      const layer = currentFrame.layers[i];
-      if (layer.visible && layer.pixels[y * width + x]) {
-        onColorPick(layer.pixels[y * width + x]);
-        return;
+  // Sample composite or active-layer color at (x, y) with toast feedback & haptics
+  const sampleColorAt = (x: number, y: number, showToast: boolean = true) => {
+    const sampleAll = toolSettings.pickerSampleAllLayers !== false;
+    const layersToCheck = sampleAll ? [...currentFrame.layers].reverse() : (activeLayer ? [activeLayer] : []);
+    for (const layer of layersToCheck) {
+      const color = layer.pixels[y * width + x];
+      if ((layer.visible || !sampleAll) && color) {
+        onColorPick(color);
+        if (showToast) {
+          setSampledColorToast({ color, x, y });
+          if (sampledColorTimer.current) clearTimeout(sampledColorTimer.current);
+          sampledColorTimer.current = setTimeout(() => setSampledColorToast(null), 1800);
+        }
+        if (toolSettings.haptics && typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate(20);
+        }
+        return color;
       }
     }
+    return null;
   };
 
   // Dither matrix check
@@ -437,7 +474,7 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     return Math.max(0.08, Math.min(1.0, baseOpacity * p));
   }, [toolSettings.pressureSensitivity, toolSettings.pressureAffectsOpacity, toolSettings.opacity]);
 
-  // Apply brush stroke with accurate pixel offsets, dynamic size, and Porter-Duff alpha blending
+  // Apply brush stroke with accurate pixel offsets, hardness falloff, overlay blend, and alpha blending
   const applyBrushToPixelArray = useCallback((
     pixels: string[],
     cx: number,
@@ -450,7 +487,11 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     const size = overrideSize !== undefined ? overrideSize : toolSettings.brushSize;
     const baseOpacity = toolSettings.opacity !== undefined ? toolSettings.opacity : 1.0;
     const opacity = overrideOpacity !== undefined ? overrideOpacity : baseOpacity;
+    const hardness = toolSettings.brushHardness !== undefined ? toolSettings.brushHardness : 1.0;
+    const overlayMode = toolSettings.brushOverlayMode || 'normal';
+    const isAlphaProtected = Boolean(activeLayer?.alphaLocked) || overlayMode === 'alpha-lock';
     const offsets = getBrushOffsets(size, toolSettings.brushShape, toolSettings.customBrushPattern);
+    const maxRadius = size > 1 ? Math.max(1, size / 2) : 1;
     const symPoints = getSymmetricPoints(cx, cy);
 
     for (const sp of symPoints) {
@@ -461,34 +502,41 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
           if (isDither && !shouldDither(nx, ny, toolSettings.ditherPattern)) {
             continue;
           }
-          // Lock Transparency: only modify existing pixels, protecting transparent areas
-          if (activeLayer?.alphaLocked) {
-            const originalPixel = activeLayer.pixels ? activeLayer.pixels[ny * width + nx] : pixels[ny * width + nx];
+          // Lock Transparency / Alpha-Lock overlay: only modify existing pixels
+          if (isAlphaProtected) {
+            const originalPixel = activeLayer?.pixels ? activeLayer.pixels[ny * width + nx] : pixels[ny * width + nx];
             if (!originalPixel || originalPixel === '' || !pixels[ny * width + nx] || pixels[ny * width + nx] === '') {
               continue;
             }
-            // Eraser cannot punch transparent holes when transparency is locked
             if (color === '') {
               continue;
             }
           }
 
+          // Compute radial edge hardness attenuation on multi-pixel brushes
+          let effectiveAlpha = opacity;
+          if (hardness < 0.99 && size > 1) {
+            const dist = Math.hypot(off.dx, off.dy);
+            const norm = Math.min(1, dist / maxRadius);
+            if (norm > hardness) {
+              const t = (norm - hardness) / Math.max(0.01, 1 - hardness);
+              effectiveAlpha = Math.max(0.08, opacity * (1 - t * 0.85));
+            }
+          }
+
           if (color === '') {
-            // Eraser: if opacity < 0.99, fade existing pixel based on pressure/opacity
-            if (opacity < 0.99 && pixels[ny * width + nx]) {
-              pixels[ny * width + nx] = fadePixelColor(pixels[ny * width + nx], 1 - opacity);
+            if (effectiveAlpha < 0.99 && pixels[ny * width + nx]) {
+              pixels[ny * width + nx] = fadePixelColor(pixels[ny * width + nx], 1 - effectiveAlpha);
             } else {
               pixels[ny * width + nx] = '';
             }
           } else {
-            // Determine color: allow multi-colored stamp if configured
             const paintColor = (toolSettings.brushShape === 'custom' && toolSettings.customBrushPattern?.useOriginalColors && off.color)
               ? off.color
               : color;
 
-            // Normal color: if opacity < 0.99, blend with existing pixel
-            if (opacity < 0.99) {
-              pixels[ny * width + nx] = blendPixelColor(pixels[ny * width + nx], paintColor, opacity);
+            if (overlayMode !== 'normal' || effectiveAlpha < 0.99) {
+              pixels[ny * width + nx] = blendPixelWithMode(pixels[ny * width + nx], paintColor, effectiveAlpha, overlayMode);
             } else {
               pixels[ny * width + nx] = paintColor;
             }
@@ -496,36 +544,69 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
         }
       }
     }
-  }, [width, height, toolSettings.brushSize, toolSettings.brushShape, toolSettings.ditherPattern, toolSettings.opacity, activeLayer?.alphaLocked, getSymmetricPoints]);
+  }, [
+    width,
+    height,
+    toolSettings.brushSize,
+    toolSettings.brushHardness,
+    toolSettings.brushOverlayMode,
+    toolSettings.brushShape,
+    toolSettings.ditherPattern,
+    toolSettings.opacity,
+    toolSettings.customBrushPattern,
+    activeLayer?.alphaLocked,
+    activeLayer?.pixels,
+    getSymmetricPoints
+  ]);
 
-  // Flood fill algorithm
+  // Flood fill algorithm (contiguous region or global color replacement with overlay/opacity support)
   const floodFill = (startX: number, startY: number, fillColor: string) => {
     if (!activeLayer || activeLayer.locked) return;
     const pixels = [...activeLayer.pixels];
     const targetColor = pixels[startY * width + startX] || '';
+    const overlayMode = toolSettings.brushOverlayMode || 'normal';
+    const fillOpacity = toolSettings.opacity !== undefined ? toolSettings.opacity : 1.0;
+    const isAlphaProtected = Boolean(activeLayer.alphaLocked) || overlayMode === 'alpha-lock';
+    const contiguous = toolSettings.fillContiguous !== false;
 
-    if (targetColor === fillColor) return;
-    // Lock Transparency: do not fill transparent areas
-    if (activeLayer.alphaLocked && (!targetColor || targetColor === '')) return;
+    if (targetColor === fillColor && overlayMode === 'normal' && fillOpacity >= 0.99) return;
+    if (isAlphaProtected && (!targetColor || targetColor === '')) return;
 
-    const queue: [number, number][] = [[startX, startY]];
-    const visited = new Uint8Array(width * height);
+    const applyFillPixel = (idx: number) => {
+      if (overlayMode !== 'normal' || fillOpacity < 0.99) {
+        pixels[idx] = blendPixelWithMode(pixels[idx], fillColor, fillOpacity, overlayMode);
+      } else {
+        pixels[idx] = fillColor;
+      }
+    };
 
-    while (queue.length > 0) {
-      const [x, y] = queue.pop()!;
-      const idx = y * width + x;
+    if (!contiguous) {
+      for (let idx = 0; idx < pixels.length; idx++) {
+        if (isAlphaProtected && (!pixels[idx] || pixels[idx] === '')) continue;
+        if ((pixels[idx] || '') === targetColor) {
+          applyFillPixel(idx);
+        }
+      }
+    } else {
+      const queue: [number, number][] = [[startX, startY]];
+      const visited = new Uint8Array(width * height);
 
-      if (x < 0 || x >= width || y < 0 || y >= height || visited[idx]) continue;
-      if (activeLayer.alphaLocked && (!pixels[idx] || pixels[idx] === '')) continue;
-      if ((pixels[idx] || '') !== targetColor) continue;
+      while (queue.length > 0) {
+        const [x, y] = queue.pop()!;
+        const idx = y * width + x;
 
-      visited[idx] = 1;
-      pixels[idx] = fillColor;
+        if (x < 0 || x >= width || y < 0 || y >= height || visited[idx]) continue;
+        if (isAlphaProtected && (!pixels[idx] || pixels[idx] === '')) continue;
+        if ((pixels[idx] || '') !== targetColor) continue;
 
-      queue.push([x + 1, y]);
-      queue.push([x - 1, y]);
-      queue.push([x, y + 1]);
-      queue.push([x, y - 1]);
+        visited[idx] = 1;
+        applyFillPixel(idx);
+
+        queue.push([x + 1, y]);
+        queue.push([x - 1, y]);
+        queue.push([x, y + 1]);
+        queue.push([x, y - 1]);
+      }
     }
 
     const commitFn = onCommitLayerPixels || onUpdateLayerPixels;
@@ -600,12 +681,21 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     }
   };
 
-  // Draw rectangle
+  // Draw rectangle (outline or filled)
   const drawRect = (x0: number, y0: number, x1: number, y1: number, color: string, pixels: string[]) => {
     const minX = Math.min(x0, x1);
     const maxX = Math.max(x0, x1);
     const minY = Math.min(y0, y1);
     const maxY = Math.max(y0, y1);
+
+    if (toolSettings.shapeFilled) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          applyBrushToPixelArray(pixels, x, y, color, false, 1);
+        }
+      }
+      return;
+    }
 
     for (let x = minX; x <= maxX; x++) {
       applyBrushToPixelArray(pixels, x, minY, color);
@@ -617,9 +707,21 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     }
   };
 
-  // Draw circle (ellipse outline)
+  // Draw circle (outline or filled)
   const drawCircle = (x0: number, y0: number, x1: number, y1: number, color: string, pixels: string[]) => {
     const radius = Math.round(Math.hypot(x1 - x0, y1 - y0));
+
+    if (toolSettings.shapeFilled) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          if (dx * dx + dy * dy <= radius * radius) {
+            applyBrushToPixelArray(pixels, x0 + dx, y0 + dy, color, false, 1);
+          }
+        }
+      }
+      return;
+    }
+
     let x = radius;
     let y = 0;
     let err = 0;
@@ -765,7 +867,7 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
 
     if (activeTool === 'picker') {
       sampleColorAt(x, y);
-      isDrawing.current = false;
+      // Keep isDrawing true so dragging across pixels samples continuously
       return;
     }
 
@@ -801,6 +903,42 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
       applyBrushToPixelArray(tempPixels.current, x, y, color, activeTool === 'dither', initialSize, initialOpacity);
       const liveFn = onLiveLayerPixels || onUpdateLayerPixels;
       if (liveFn) liveFn(activeLayer.id, tempPixels.current);
+
+      // Setup long-press timer for Radial Brush Size menu on Pencil or Eraser
+      if (activeTool === 'pencil' || activeTool === 'eraser') {
+        if (longPressTimer.current) clearTimeout(longPressTimer.current);
+        isLongPressTriggered.current = false;
+        longPressStartPos.current = { clientX: e.clientX, clientY: e.clientY };
+
+        const capturedClientX = e.clientX;
+        const capturedClientY = e.clientY;
+        const capturedCanvasX = x;
+        const capturedCanvasY = y;
+
+        longPressTimer.current = setTimeout(() => {
+          // If user hasn't dragged away, open radial menu and revert the preview single pixel
+          isLongPressTriggered.current = true;
+          isDrawing.current = false;
+          drawStart.current = null;
+          lastDrawnPos.current = null;
+
+          // Revert layer pixels back to clean state before the tap
+          if (activeLayer) {
+            const revertFn = onLiveLayerPixels || onUpdateLayerPixels;
+            if (revertFn) revertFn(activeLayer.id, activeLayer.pixels);
+          }
+          tempPixels.current = null;
+
+          setRadialMenu({
+            isOpen: true,
+            screenX: capturedClientX,
+            screenY: capturedClientY,
+            canvasX: capturedCanvasX,
+            canvasY: capturedCanvasY
+          });
+          renderOverlay();
+        }, 400); // 400ms standard long-press duration
+      }
     } else {
       // Line, rect, circle: initialize temp buffer
       tempPixels.current = [...activeLayer.pixels];
@@ -875,6 +1013,29 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
         x: pasteDragStart.current.pasteX + dx,
         y: pasteDragStart.current.pasteY + dy
       });
+      renderOverlay();
+      return;
+    }
+
+    // Cancel long press timer if pointer moves more than 6px
+    if (longPressTimer.current && longPressStartPos.current) {
+      const dist = Math.hypot(e.clientX - longPressStartPos.current.clientX, e.clientY - longPressStartPos.current.clientY);
+      if (dist > 6) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+    }
+
+    // If long-press opened the radial menu, ignore further stroke dragging
+    if (isLongPressTriggered.current || radialMenu.isOpen) {
+      return;
+    }
+
+    // Active Eyedropper sampling while dragging across pixels
+    if (activeTool === 'picker' && isDrawing.current) {
+      if (x >= 0 && x < width && y >= 0 && y < height) {
+        sampleColorAt(x, y);
+      }
       renderOverlay();
       return;
     }
@@ -985,6 +1146,22 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
 
     if (isPanning) {
       setIsPanning(false);
+      return;
+    }
+
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    longPressStartPos.current = null;
+
+    if (isLongPressTriggered.current) {
+      isLongPressTriggered.current = false;
+      isDrawing.current = false;
+      drawStart.current = null;
+      lastDrawnPos.current = null;
+      tempPixels.current = null;
+      renderOverlay();
       return;
     }
 
@@ -1204,17 +1381,53 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
 
     ctx.clearRect(0, 0, overlay.width, overlay.height);
 
-    // Grid lines (with dynamic spacing and opacity)
+    // Subtle outer canvas boundary frame
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+      Math.round(pan.x) + 0.5,
+      Math.round(pan.y) + 0.5,
+      Math.round(width * zoom),
+      Math.round(height * zoom)
+    );
+    ctx.restore();
+
+    // Dual-tier Smart Grid (1x1 sub-pixel hairlines + major grid spacing)
     if (toolSettings.gridVisible) {
       const spacing = Math.max(1, Math.round(toolSettings.gridSpacing || 1));
-      const minZoom = spacing === 1 ? 4 : (spacing <= 4 ? 2 : 1);
+      const opacity = Math.max(0.02, Math.min(1, toolSettings.gridOpacity ?? 0.25));
+      const gridRgb = parseColor(toolSettings.gridColor || '#ffffff');
 
-      if (zoom >= minZoom) {
-        const opacity = Math.max(0.02, Math.min(1, toolSettings.gridOpacity ?? 0.25));
+      // Sub-pixel 1x1 hairlines beneath major spacing when zoomed in enough
+      if (spacing > 1 && toolSettings.subPixelGrid !== false && zoom >= 8) {
+        const subAlpha = Math.max(0.02, opacity * 0.28);
         ctx.save();
-        ctx.strokeStyle = `rgba(255, 255, 255, ${opacity})`;
+        ctx.strokeStyle = `rgba(${gridRgb.r}, ${gridRgb.g}, ${gridRgb.b}, ${subAlpha})`;
         ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = 0; x <= width; x++) {
+          if (x % spacing === 0) continue;
+          const px = Math.round(pan.x + x * zoom) + 0.5;
+          ctx.moveTo(px, pan.y);
+          ctx.lineTo(px, pan.y + height * zoom);
+        }
+        for (let y = 0; y <= height; y++) {
+          if (y % spacing === 0) continue;
+          const py = Math.round(pan.y + y * zoom) + 0.5;
+          ctx.moveTo(pan.x, py);
+          ctx.lineTo(pan.x + width * zoom, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
 
+      // Major grid lines
+      const minMajorZoom = spacing === 1 ? 5 : 2;
+      if (zoom >= minMajorZoom) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(${gridRgb.r}, ${gridRgb.g}, ${gridRgb.b}, ${opacity})`;
+        ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = 0; x <= width; x += spacing) {
           const px = Math.round(pan.x + x * zoom) + 0.5;
@@ -1231,11 +1444,11 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
       }
     }
 
-    // Tile grid (e.g. 8x8 or 16x16 boundaries in distinct cyan color)
+    // Tile grid boundaries (e.g. 8x8, 16x16, 32x32)
     if (toolSettings.tileGridVisible && toolSettings.tileGridSize > 1) {
-      const tileAlpha = Math.max(0.08, Math.min(1, (toolSettings.gridOpacity ?? 0.25) * 1.8));
+      const tileAlpha = Math.max(0.18, Math.min(0.95, (toolSettings.gridOpacity ?? 0.25) * 1.8));
       ctx.save();
-      ctx.strokeStyle = `rgba(56, 189, 248, ${tileAlpha})`;
+      ctx.strokeStyle = `rgba(245, 158, 11, ${tileAlpha})`;
       ctx.lineWidth = 1.5;
 
       ctx.beginPath();
@@ -1413,7 +1626,77 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     // Cursor & brush cells preview
     const { x: cx, y: cy } = currentPointer.current;
     if (cx >= 0 && cx < width && cy >= 0 && cy < height) {
-      const symPoints = getSymmetricPoints(cx, cy);
+      if (activeTool === 'picker') {
+        // Specialized Eyedropper Sampling Reticle & Ring
+        const bx = Math.round(pan.x + cx * zoom);
+        const by = Math.round(pan.y + cy * zoom);
+        const centerX = bx + zoom / 2;
+        const centerY = by + zoom / 2;
+
+        // Sample current pixel color at hover
+        let hoveredColor: string | null = null;
+        for (let i = currentFrame.layers.length - 1; i >= 0; i--) {
+          const l = currentFrame.layers[i];
+          if (l.visible && l.pixels[cy * width + cx]) {
+            hoveredColor = l.pixels[cy * width + cx];
+            break;
+          }
+        }
+
+        ctx.save();
+        // Target pixel frame highlight
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 0.5, by + 0.5, zoom - 1, zoom - 1);
+
+        // Circular magnifying sampler ring above the pixel
+        const ringRadius = Math.max(12, Math.min(22, zoom * 0.75));
+        const ringCenterY = by - ringRadius - 8 >= 20 ? by - ringRadius - 6 : by + zoom + ringRadius + 6;
+        
+        ctx.beginPath();
+        ctx.arc(centerX, ringCenterY, ringRadius, 0, Math.PI * 2);
+        ctx.fillStyle = hoveredColor || '#1e293b';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        // Inner dark border
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.stroke();
+
+        // Crosshair reticle
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(centerX - ringRadius + 3, ringCenterY);
+        ctx.lineTo(centerX - 3, ringCenterY);
+        ctx.moveTo(centerX + 3, ringCenterY);
+        ctx.lineTo(centerX + ringRadius - 3, ringCenterY);
+        ctx.moveTo(centerX, ringCenterY - ringRadius + 3);
+        ctx.lineTo(centerX, ringCenterY - 3);
+        ctx.moveTo(centerX, ringCenterY + 3);
+        ctx.lineTo(centerX, ringCenterY + ringRadius - 3);
+        ctx.stroke();
+
+        // Small HEX color badge below or above ring
+        if (hoveredColor) {
+          ctx.font = 'bold 9px monospace';
+          const text = hoveredColor.toUpperCase();
+          const tw = ctx.measureText(text).width;
+          const badgeY = ringCenterY > by ? ringCenterY + ringRadius + 3 : ringCenterY - ringRadius - 13;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.fillRect(centerX - tw / 2 - 4, badgeY, tw + 8, 12);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.strokeRect(centerX - tw / 2 - 4, badgeY, tw + 8, 12);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(text, centerX - tw / 2, badgeY + 9);
+        }
+
+        ctx.restore();
+      } else {
+        const symPoints = getSymmetricPoints(cx, cy);
       const effSize = (toolSettings.pressureSensitivity && isDrawing.current)
         ? getEffectiveBrushSize(currentPressure.current)
         : toolSettings.brushSize;
@@ -1462,6 +1745,7 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
             ctx.setLineDash([]);
           }
         }
+      }
       }
     }
 
@@ -1890,7 +2174,9 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
     >
       {/* Sprite Canvas with Pixel Grid Checkerboard - Positioned at top-0 left-0 with hardware accelerated translate */}
       <div
-        className="absolute top-0 left-0 checker-bg shadow-2xl rounded-sm will-change-transform"
+        className={`absolute top-0 left-0 shadow-2xl rounded-sm will-change-transform ${
+          toolSettings.checkerTheme === 'light' ? 'checker-bg-light' : 'checker-bg'
+        }`}
         style={{
           width: width * zoom,
           height: height * zoom,
@@ -1930,23 +2216,24 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
         onShowGestureGuide={onShowGestureGuide}
       />
 
-      {/* Active Layer Badge (Top-Left) */}
-      <div 
-        className="absolute top-3 left-4 z-10 pointer-events-none flex items-center gap-2"
+      {/* Quiet Canvas Readout (Desktop only unless layer is locked so mobile screen stays open) */}
+      <div
+        className={`absolute top-3 left-3 z-10 pointer-events-none items-center gap-2 ${
+          isLayerLocked ? 'flex' : 'hidden lg:flex'
+        }`}
         onPointerDown={e => e.stopPropagation()}
       >
-        <div className="bg-slate-900/80 border border-slate-800/80 rounded-lg px-2.5 py-1 text-xs text-slate-400 font-mono flex items-center gap-2 backdrop-blur-sm">
-          {isLayerLocked ? (
-            <span className="flex items-center gap-1 text-amber-400 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+        <div className="bg-slate-900/75 border border-slate-800/80 rounded-lg px-2.5 py-1 text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-2 backdrop-blur-sm">
+          {isLayerLocked && (
+            <span className="flex items-center gap-1 text-amber-400 font-semibold">
               <Lock className="w-3 h-3 text-amber-400" />
               <span>Locked</span>
+              <span className="text-slate-600">·</span>
             </span>
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
           )}
-          <span>Layer: {activeLayer?.name || 'Base'}</span>
-          <span className="text-slate-600">|</span>
-          <span>{width}×{height}px</span>
+          <span className="text-slate-300">{activeLayer?.name || 'Base'}</span>
+          <span className="text-slate-600">·</span>
+          <span>{width}×{height}</span>
         </div>
       </div>
 
@@ -1978,6 +2265,28 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Eyedropper Sampled Color Instant HUD Toast */}
+      {sampledColorToast && (
+        <div 
+          className="absolute top-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2.5 bg-slate-900/95 border border-sky-500/60 rounded-2xl px-3.5 py-1.5 shadow-2xl backdrop-blur-md animate-fade-in text-white"
+          onPointerDown={e => e.stopPropagation()}
+        >
+          <div 
+            className="w-4 h-4 rounded-full border-2 border-white/90 shadow-sm shrink-0" 
+            style={{ backgroundColor: sampledColorToast.color }}
+          />
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-sky-300">
+            {sampledColorToast.color}
+          </span>
+          <span className="text-[11px] text-slate-300">
+            Set as Primary Color
+          </span>
+          <span className="text-[10px] font-mono text-slate-500 bg-slate-800/80 px-1.5 py-0.5 rounded">
+            {sampledColorToast.x},{sampledColorToast.y}
+          </span>
         </div>
       )}
 
@@ -2236,6 +2545,23 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
           onDuplicateFrame={onDuplicateFrame}
         />
       )}
+
+      {/* Radial Brush Size Adjustment Menu (Triggered on long-press with Pencil or Eraser) */}
+      <RadialBrushMenu
+        isOpen={radialMenu.isOpen}
+        onClose={() => setRadialMenu(prev => ({ ...prev, isOpen: false }))}
+        screenPos={{ x: radialMenu.screenX, y: radialMenu.screenY }}
+        activeTool={activeTool}
+        currentSize={toolSettings.brushSize}
+        onSelectSize={(newSize) => {
+          onUpdateToolSettings?.({ brushSize: newSize });
+        }}
+        currentShape={toolSettings.brushShape}
+        onSelectShape={(newShape) => {
+          onUpdateToolSettings?.({ brushShape: newShape });
+        }}
+        hapticsEnabled={toolSettings.haptics}
+      />
     </div>
 
   );

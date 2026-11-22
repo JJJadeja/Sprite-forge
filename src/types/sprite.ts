@@ -78,6 +78,7 @@ export interface Project {
   activeLayerId: string;
   voxels: Voxel[];
   voxelGridSize: number;
+  preferredMode?: '2d' | '3d';
   palette: string[];
   settings: ProjectSettings;
 }
@@ -141,11 +142,18 @@ export interface ToolPreset {
   isBuiltIn?: boolean;
 }
 
+export type BrushOverlayMode = 'normal' | 'alpha-lock' | 'overlay' | 'screen' | 'multiply';
+
 export interface ToolSettings {
   brushSize: number;
+  brushHardness?: number; // 0.1 (soft feathered edge) to 1.0 (crisp pixel edge)
+  brushOverlayMode?: BrushOverlayMode; // Stroke compositing / overlay behavior
   brushShape: BrushShape;
   customBrushPattern?: CustomBrushPattern | null;
   opacity: number;
+  shapeFilled?: boolean; // Filled vs outline for rect/circle tools
+  fillContiguous?: boolean; // Bucket tool: contiguous region (true) vs replace all matching pixels (false)
+  pickerSampleAllLayers?: boolean; // Eyedropper: composite all visible layers vs active layer only
   symmetry: SymmetryMode;
   symmetryAngle?: number; // Rotation angle in degrees (0 - 360)
   symmetryRays?: number; // Radial rays count (4, 6, 8, 12, etc.)
@@ -162,6 +170,8 @@ export interface ToolSettings {
   gridColor: string;
   gridOpacity: number;
   gridSpacing: number;
+  subPixelGrid?: boolean; // Subtle 1x1 pixel cells underneath major grid spacing
+  checkerTheme?: 'dark' | 'light'; // Background checkerboard contrast
   snapToGrid?: boolean; // Align shapes (rect, circle, line, select) to grid spacing
   tileGridVisible: boolean;
   tileGridSize: number;
@@ -174,6 +184,14 @@ export interface ToolSettings {
   voxelSymmetryX: boolean;
   voxelSymmetryY: boolean;
   voxelSymmetryZ: boolean;
+  voxelBrushSize?: number;
+  voxelBoxAction?: 'fill' | 'erase';
+  voxelBoxHollow?: boolean;
+  voxelPaintScope?: 'single' | 'connected' | 'color';
+  voxelPickerAutoSwitch?: boolean;
+  voxelSliceY?: number;
+  voxelShowGrid?: boolean;
+  voxelAutoRotate?: boolean;
 }
 
 export interface LayoutSettings {

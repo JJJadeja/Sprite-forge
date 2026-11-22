@@ -36,6 +36,8 @@ interface LayerPanelProps {
   onMergeDown: (id: string) => void;
   onMoveLayer: (id: string, direction: 'up' | 'down') => void;
   onUpdateLayer: (id: string, updates: Partial<Layer>) => void;
+  onToggleAllLayersVisibility?: (visible: boolean) => void;
+  onSoloLayer?: (layerId: string) => void;
   onClose?: () => void;
 }
 
@@ -51,10 +53,50 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   onMergeDown,
   onMoveLayer,
   onUpdateLayer,
+  onToggleAllLayersVisibility,
+  onSoloLayer,
   onClose
 }) => {
   const activeLayer = layers.find(l => l.id === activeLayerId) || layers[0];
   const activeIndex = layers.findIndex(l => l.id === activeLayerId);
+
+  // Visibility statistics for Show/Hide All & Solo mode
+  const allVisible = layers.every(l => l.visible);
+  const visibleCount = layers.filter(l => l.visible).length;
+  const isSoloActive = layers.length > 1 && visibleCount === 1 && Boolean(activeLayer?.visible);
+
+  // Toggle all layers visibility
+  const handleToggleAllVisibility = () => {
+    const targetVisibility = !allVisible;
+    if (onToggleAllLayersVisibility) {
+      onToggleAllLayersVisibility(targetVisibility);
+    } else {
+      layers.forEach(l => {
+        if (l.visible !== targetVisibility) {
+          onUpdateLayer(l.id, { visible: targetVisibility });
+        }
+      });
+    }
+  };
+
+  // Solo / Isolate active layer
+  const handleSoloToggle = () => {
+    if (!activeLayer) return;
+    if (onSoloLayer) {
+      onSoloLayer(activeLayer.id);
+    } else {
+      if (isSoloActive) {
+        layers.forEach(l => {
+          if (!l.visible) onUpdateLayer(l.id, { visible: true });
+        });
+      } else {
+        layers.forEach(l => {
+          const shouldBeVisible = l.id === activeLayer.id;
+          if (l.visible !== shouldBeVisible) onUpdateLayer(l.id, { visible: shouldBeVisible });
+        });
+      }
+    }
+  };
 
   // Flip active layer horizontally
   const handleFlipHorizontal = () => {
@@ -126,6 +168,24 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               Done
             </button>
           )}
+
+          {/* Show/Hide All Layers Toggle Button */}
+          <button
+            onClick={handleToggleAllVisibility}
+            title={
+              allVisible
+                ? "Hide All Layers (Declutter viewport)"
+                : "Show All Layers (Reveal all layers)"
+            }
+            className={`p-1.5 rounded-lg border transition-all active:scale-95 flex items-center justify-center ${
+              allVisible
+                ? 'bg-slate-800 text-sky-400 border-slate-700/80 hover:bg-slate-700 hover:text-white'
+                : 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
+            }`}
+          >
+            {allVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-amber-400" />}
+          </button>
+
           <button
             onClick={onAddLayer}
             title="Add Layer"
@@ -327,6 +387,66 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Layer Visibility Controls Subheader */}
+      <div className="px-3 py-2 bg-slate-950/70 border-b border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+        {/* Show/Hide All Layers Toggle Button */}
+        <button
+          onClick={handleToggleAllVisibility}
+          title={allVisible ? "Hide All Layers (Declutter viewport)" : "Show All Layers (Reveal all layers)"}
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all active:scale-95 ${
+            allVisible
+              ? 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border-slate-700/70'
+              : 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+          }`}
+        >
+          {allVisible ? (
+            <Eye className="w-3.5 h-3.5 text-sky-400" />
+          ) : (
+            <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+          )}
+          <span>{allVisible ? 'Hide All' : 'Show All'}</span>
+          <span className="font-mono text-[10px] px-1 py-0.2 rounded bg-slate-900 border border-slate-700/60 text-slate-400">
+            {visibleCount}/{layers.length}
+          </span>
+        </button>
+
+        {/* Solo Active Layer Toggle */}
+        {layers.length > 1 && (
+          <button
+            onClick={handleSoloToggle}
+            title={
+              isSoloActive
+                ? "Exit Solo Mode (Reveal all layers)"
+                : `Solo Active Layer "${activeLayer?.name}" (Hide other layers to focus)`
+            }
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition-all active:scale-95 ${
+              isSoloActive
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                : 'bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border-slate-700/50'
+            }`}
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>{isSoloActive ? 'Solo ON' : 'Solo'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Notice Banner when all layers are hidden */}
+      {visibleCount === 0 && (
+        <div className="mx-2 mt-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-between text-[11px] animate-fade-in">
+          <div className="flex items-center gap-1.5">
+            <EyeOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>All layers are hidden</span>
+          </div>
+          <button
+            onClick={handleToggleAllVisibility}
+            className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold text-[10px] border border-amber-500/40 transition-colors"
+          >
+            Show All
+          </button>
         </div>
       )}
 

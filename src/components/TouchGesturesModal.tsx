@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Smartphone, HandMetal, Touchpad, Check, Sparkles, Undo2, Redo2, ZoomIn, Pipette } from 'lucide-react';
+import { X, Smartphone, HandMetal, Touchpad, Check, Sparkles, Undo2, Redo2, ZoomIn, Pipette, CircleDot } from 'lucide-react';
 
 interface TouchGesturesModalProps {
   onClose: () => void;
@@ -32,9 +32,9 @@ export const TouchGesturesModal: React.FC<TouchGesturesModalProps> = ({ onClose 
       badge: '3-Finger Tap'
     },
     {
-      title: 'Instant Eye Dropper',
-      desc: 'Long-press on any pixel for 0.4s to sample its color with haptic vibration feedback.',
-      icon: <Pipette className="w-5 h-5 text-rose-400" />,
+      title: 'Radial Brush Size Menu',
+      desc: 'Long-press anywhere on the canvas with the Pencil or Eraser tool (0.4s) to open a quick radial dial for brush sizes and shapes.',
+      icon: <CircleDot className="w-5 h-5 text-sky-400" />,
       badge: 'Long Press'
     },
     {

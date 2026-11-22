@@ -441,10 +441,18 @@ export function createNewProjectFromWizard(options: {
   mode: '2d' | '3d';
   starterTemplate?: string;
 }): Project {
-  if (options.starterTemplate === 'knight') return { ...createSampleProject(), id: 'proj-' + Date.now(), name: options.name || 'Hero Knight' };
-  if (options.starterTemplate === 'mech') return { ...createCyberMechProject(), id: 'proj-' + Date.now(), name: options.name || 'Cyber Mech' };
-  if (options.starterTemplate === 'chest') return { ...createChestProject(), id: 'proj-' + Date.now(), name: options.name || 'Treasure Chest' };
-  if (options.starterTemplate === 'tile') return { ...createDungeonTileProject(), id: 'proj-' + Date.now(), name: options.name || 'Dungeon Tile' };
+  if (options.starterTemplate === 'knight') {
+    return { ...createSampleProject(), id: 'proj-' + Date.now(), name: options.name || 'Hero Knight', preferredMode: options.mode };
+  }
+  if (options.starterTemplate === 'mech') {
+    return { ...createCyberMechProject(), id: 'proj-' + Date.now(), name: options.name || 'Cyber Mech', preferredMode: options.mode };
+  }
+  if (options.starterTemplate === 'chest') {
+    return { ...createChestProject(), id: 'proj-' + Date.now(), name: options.name || 'Treasure Chest', preferredMode: '3d' };
+  }
+  if (options.starterTemplate === 'tile') {
+    return { ...createDungeonTileProject(), id: 'proj-' + Date.now(), name: options.name || 'Dungeon Tile', preferredMode: options.mode };
+  }
 
   const w = options.width || 16;
   const h = options.height || 16;
@@ -479,6 +487,7 @@ export function createNewProjectFromWizard(options: {
     activeLayerId: initialLayer.id,
     voxels: [],
     voxelGridSize: Math.max(16, Math.min(48, Math.max(w, h))),
+    preferredMode: options.mode,
     palette: options.palette || [...DEFAULT_PALETTE],
     settings: {
       engine: options.engine || 'unity',

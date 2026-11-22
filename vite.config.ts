@@ -1,11 +1,89 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import JSZip from 'jszip';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  'dist',
+  '.git',
+  '.aistudio',
+  '.cache',
+  '.vite',
+]);
+
+const IGNORED_FILES = new Set([
+  '.env',
+  '.env.local',
+  '.env.production',
+  '.env.development',
+  'firebase-applet-config.json',
+  'server.js',
+  '.DS_Store',
+]);
+
+async function buildProjectZipBuffer(rootDir: string): Promise<Buffer> {
+  const zip = new JSZip();
+
+  const walk = (currentDir: string, relBase: string) => {
+    const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
+        const nextRel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        walk(path.join(currentDir, entry.name), nextRel);
+      } else if (entry.isFile()) {
+        if (IGNORED_FILES.has(entry.name) || entry.name.endsWith('.zip')) continue;
+        const fullPath = path.join(currentDir, entry.name);
+        const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+        zip.file(relPath, fs.readFileSync(fullPath));
+      }
+    }
+  };
+
+  walk(rootDir, '');
+  return zip.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+}
+
+function spriteforgeSourceZipPlugin(): Plugin {
+  const rootDir = __dirname;
+  return {
+    name: 'spriteforge-source-zip',
+    configureServer(server) {
+      server.middlewares.use('/spriteforge-project.zip', async (_req, res, next) => {
+        try {
+          const buffer = await buildProjectZipBuffer(rootDir);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/zip');
+          res.setHeader('Content-Disposition', 'attachment; filename="spriteforge-project.zip"');
+          res.setHeader('Content-Length', String(buffer.length));
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(buffer);
+        } catch (err) {
+          next(err);
+        }
+      });
+    },
+    async generateBundle() {
+      const buffer = await buildProjectZipBuffer(rootDir);
+      this.emitFile({
+        type: 'asset',
+        fileName: 'spriteforge-project.zip',
+        source: buffer,
+      });
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), spriteforgeSourceZipPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

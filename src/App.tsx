@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Project, 
   ToolType, 
+  VoxelToolType,
   ToolSettings, 
   LayoutSettings, 
   Layer, 
@@ -24,7 +25,6 @@ import {
 import { DEFAULT_PALETTE } from './utils/palettes';
 import { Header } from './components/Header';
 import { Toolbar } from './components/Toolbar';
-import { ToolSettingsBar } from './components/ToolSettingsBar';
 import { SpriteEditor2D } from './components/SpriteEditor2D';
 import { ModelEditor3D } from './components/ModelEditor3D';
 import { LayerPanel } from './components/LayerPanel';
@@ -35,16 +35,22 @@ import { TouchGesturesModal } from './components/TouchGesturesModal';
 import { Dashboard } from './components/Dashboard';
 import { MobileFrame } from './components/MobileFrame';
 import { ApkBundleModal } from './components/ApkBundleModal';
+import { GitHubPushModal } from './components/GitHubPushModal';
+import { GridMenuPopover } from './components/GridMenuPopover';
+import { VoxelStageSheet } from './components/VoxelStageSheet';
+import { MobileStudioDock } from './components/MobileStudioDock';
 import { blendPixelColors } from './utils/blendModes';
 import { 
-  Paintbrush, 
-  FolderKanban, 
-  Layers as LayersIcon, 
-  Film, 
-  Download,
   X,
-  PanelLeft,
-  Cloud
+  Cloud,
+  Minimize2,
+  Undo2,
+  Redo2,
+  Pencil,
+  Eraser,
+  Plus,
+  Trash2,
+  Camera
 } from 'lucide-react';
 import { useAutoBackup } from './hooks/useAutoBackup';
 
@@ -86,13 +92,19 @@ export default function App() {
 
   // Tool & Palette Settings
   const [activeTool, setActiveTool] = useState<ToolType>('pencil');
+  const [activeVoxelTool, setActiveVoxelTool] = useState<VoxelToolType>('add');
   const [activeColor, setActiveColor] = useState<string>('#ffffff');
   const [secondaryColor, setSecondaryColor] = useState<string>('#000000');
 
   const [toolSettings, setToolSettings] = useState<ToolSettings>({
     brushSize: 1,
+    brushHardness: 1,
+    brushOverlayMode: 'normal',
     brushShape: 'square',
     opacity: 1,
+    shapeFilled: false,
+    fillContiguous: true,
+    pickerSampleAllLayers: true,
     symmetry: 'none',
     symmetryAngle: 0,
     symmetryRays: 8,
@@ -106,9 +118,11 @@ export default function App() {
     pressureAffectsSize: true,
     pressureAffectsOpacity: true,
     gridVisible: true,
-    gridColor: 'rgba(255, 255, 255, 0.12)',
+    gridColor: '#ffffff',
     gridOpacity: 0.25,
     gridSpacing: 1,
+    subPixelGrid: true,
+    checkerTheme: 'dark',
     snapToGrid: false,
     tileGridVisible: false,
     tileGridSize: 16,
@@ -120,7 +134,15 @@ export default function App() {
     haptics: true,
     voxelSymmetryX: false,
     voxelSymmetryY: false,
-    voxelSymmetryZ: false
+    voxelSymmetryZ: false,
+    voxelBrushSize: 1,
+    voxelBoxAction: 'fill',
+    voxelBoxHollow: false,
+    voxelPaintScope: 'single',
+    voxelPickerAutoSwitch: true,
+    voxelSliceY: 0,
+    voxelShowGrid: true,
+    voxelAutoRotate: false
   });
 
   // Layout Preferences
@@ -133,12 +155,16 @@ export default function App() {
     activeTab: '2d'
   });
 
-  // Modals
+  // Modals & Popovers
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [isGesturesGuideOpen, setIsGesturesGuideOpen] = useState<boolean>(false);
   const [isApkModalOpen, setIsApkModalOpen] = useState<boolean>(false);
+  const [isGitHubModalOpen, setIsGitHubModalOpen] = useState<boolean>(false);
+  const [githubSessionId, setGithubSessionId] = useState<string | null>(null);
+  const [isGridMenuOpen, setIsGridMenuOpen] = useState<boolean>(false);
+  const [is3DStageOpen, setIs3DStageOpen] = useState<boolean>(false);
 
-  // Toolbar visibility (Collapsible for maximum canvas space!)
+  // Toolbar visibility (Desktop collapsible rail)
   const [isToolbarHidden, setIsToolbarHidden] = useState<boolean>(false);
 
   // Selection & Clipboard state
@@ -203,11 +229,15 @@ export default function App() {
   }, [triggerAutoSave]);
 
   // Selection from Dashboard -> Switch to Editor Studio
-  const handleSelectProjectFromDashboard = (selected: Project) => {
+  const handleSelectProjectFromDashboard = (selected: Project, explicitMode?: '2d' | '3d') => {
     setProject(selected);
     historyStack.current = [selected];
     historyIndex.current = 0;
-    if (selected.voxels.length > 0 && selected.frames.length === 1 && selected.frames[0].layers[0].pixels.every(p => !p)) {
+    if (explicitMode) {
+      setMode(explicitMode);
+    } else if (selected.preferredMode === '3d' || selected.preferredMode === '2d') {
+      setMode(selected.preferredMode);
+    } else if (selected.voxels.length > 0 && selected.frames.length === 1 && selected.frames[0].layers[0].pixels.every(p => !p)) {
       setMode('3d');
     } else {
       setMode('2d');
@@ -456,6 +486,24 @@ export default function App() {
       } else if (e.key === 'Tab') {
         e.preventDefault();
         setMode(m => (m === '2d' ? '3d' : '2d'));
+      } else if (mode === '3d') {
+        const k = e.key.toLowerCase();
+        if (k === 'a') setActiveVoxelTool('add');
+        else if (k === 'p') setActiveVoxelTool('paint');
+        else if (k === 'b') setActiveVoxelTool('box');
+        else if (k === 'e') setActiveVoxelTool('erase');
+        else if (k === 'i') setActiveVoxelTool('picker');
+        else if (k === 'c') setActiveVoxelTool('camera');
+        else if (k === '1') setToolSettings(prev => ({ ...prev, voxelBrushSize: 1 }));
+        else if (k === '2') setToolSettings(prev => ({ ...prev, voxelBrushSize: 2 }));
+        else if (k === '3') setToolSettings(prev => ({ ...prev, voxelBrushSize: 3 }));
+        else if (k === 'x') {
+          setActiveColor(prev => {
+            const next = secondaryColor;
+            setSecondaryColor(prev);
+            return next;
+          });
+        }
       } else if (e.key.toLowerCase() === 'b') {
         setActiveTool('pencil');
       } else if (e.key.toLowerCase() === 'e') {
@@ -499,6 +547,7 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    mode,
     handleUndo, 
     handleRedo, 
     handleCopy, 
@@ -533,6 +582,40 @@ export default function App() {
     frames[project.currentFrameIndex] = currentFrame;
     pushHistory({ ...project, frames });
   };
+
+  // Bulk Show/Hide All Layers toggle
+  const handleToggleAllLayersVisibility = useCallback((visible: boolean) => {
+    setProject(prev => {
+      const frames = [...prev.frames];
+      const currentFrame = { ...frames[prev.currentFrameIndex] };
+      currentFrame.layers = currentFrame.layers.map(layer => ({
+        ...layer,
+        visible
+      }));
+      frames[prev.currentFrameIndex] = currentFrame;
+      const updated = { ...prev, frames };
+      pushHistory(updated);
+      return updated;
+    });
+  }, [pushHistory]);
+
+  // Solo / Isolate a specific layer (or reveal all if already soloed)
+  const handleSoloLayer = useCallback((soloLayerId: string) => {
+    setProject(prev => {
+      const frames = [...prev.frames];
+      const currentFrame = { ...frames[prev.currentFrameIndex] };
+      const isSoloActive = currentFrame.layers.filter(l => l.visible).length === 1 && currentFrame.layers.find(l => l.id === soloLayerId)?.visible;
+
+      currentFrame.layers = currentFrame.layers.map(layer => ({
+        ...layer,
+        visible: isSoloActive ? true : layer.id === soloLayerId
+      }));
+      frames[prev.currentFrameIndex] = currentFrame;
+      const updated = { ...prev, frames };
+      pushHistory(updated);
+      return updated;
+    });
+  }, [pushHistory]);
 
   const handleAddLayer = () => {
     const frames = [...project.frames];
@@ -746,12 +829,36 @@ export default function App() {
     });
   }, [pushHistory]);
 
-  // 3D Voxel Updaters
+  // 3D Voxel Updaters & Transforms
   const handleUpdateVoxels = (newVoxels: Voxel[]) => {
     pushHistory({
       ...project,
       voxels: newVoxels
     });
+  };
+
+  const handleRotate3DVoxels90 = () => {
+    const gSize = project.voxelGridSize || 24;
+    const rotated = project.voxels.map(v => ({
+      ...v,
+      x: v.z,
+      z: gSize - 1 - v.x
+    }));
+    handleUpdateVoxels(rotated);
+  };
+
+  const handleMirror3DVoxelsX = () => {
+    const gSize = project.voxelGridSize || 24;
+    handleUpdateVoxels(project.voxels.map(v => ({ ...v, x: gSize - 1 - v.x })));
+  };
+
+  const handleMirror3DVoxelsZ = () => {
+    const gSize = project.voxelGridSize || 24;
+    handleUpdateVoxels(project.voxels.map(v => ({ ...v, z: gSize - 1 - v.z })));
+  };
+
+  const handleClear3DVoxels = () => {
+    handleUpdateVoxels([]);
   };
 
   // Extrude 2D Sprite to 3D Voxel Model
@@ -760,7 +867,8 @@ export default function App() {
     const extruded = extrude2DTo3DVoxels(currentFrame, project.width, project.height, 3);
     pushHistory({
       ...project,
-      voxels: extruded
+      voxels: extruded,
+      preferredMode: '3d'
     });
     setMode('3d');
   };
@@ -791,144 +899,117 @@ export default function App() {
           onRefreshProjects={handleRefreshProjects}
           onOpenGesturesGuide={() => setIsGesturesGuideOpen(true)}
           onOpenApkBundle={() => setIsApkModalOpen(true)}
+          onOpenGitHubPush={() => setIsGitHubModalOpen(true)}
           isFrameView={isFrameView}
           onToggleFrameView={() => setIsFrameView(!isFrameView)}
           initialTab={dashboardTab}
           onTabChange={setDashboardTab}
         />
       ) : (
-        /* Native Android Studio Editor (2D / 3D) */
+        /* Studio Editor (2D / 3D) */
         <div className="flex flex-col w-full h-[100dvh] overflow-hidden bg-slate-950 text-slate-100 select-none">
-          {/* Header with Back to Dashboard button */}
-          <Header
-            project={project}
-            onUpdateProjectName={handleUpdateProjectName}
-            canUndo={historyIndex.current > 0}
-            canRedo={historyIndex.current < historyStack.current.length - 1}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onOpenExport={() => setIsExportOpen(true)}
-            onOpenApkBundle={() => setIsApkModalOpen(true)}
-            onOpenGesturesGuide={() => setIsGesturesGuideOpen(true)}
-            onBackToDashboard={() => {
-              handleRefreshProjects();
-              setDashboardTab('gallery');
-              setCurrentView('dashboard');
-            }}
-            onOpenBackups={() => {
-              handleRefreshProjects();
-              setDashboardTab('backups');
-              setCurrentView('dashboard');
-            }}
-            isBackingUp={autoBackup.isBackingUp}
-            isToolbarHidden={isToolbarHidden}
-            onToggleToolbar={() => setIsToolbarHidden(!isToolbarHidden)}
-          />
+          {/* Sleek Studio Header (hidden in Zen / Maximize Canvas mode) */}
+          {!layoutSettings.zenMode && (
+            <Header
+              project={project}
+              onUpdateProjectName={handleUpdateProjectName}
+              mode={mode}
+              onChangeMode={nextMode => {
+                setMode(nextMode);
+                setProject(prev => {
+                  const updated = { ...prev, preferredMode: nextMode };
+                  triggerAutoSave(updated);
+                  return updated;
+                });
+              }}
+              canUndo={historyIndex.current > 0}
+              canRedo={historyIndex.current < historyStack.current.length - 1}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onOpenExport={() => setIsExportOpen(true)}
+              onOpenApkBundle={() => setIsApkModalOpen(true)}
+              onOpenGitHubPush={() => setIsGitHubModalOpen(true)}
+              onOpenGesturesGuide={() => setIsGesturesGuideOpen(true)}
+              onBackToDashboard={() => {
+                handleRefreshProjects();
+                setDashboardTab('gallery');
+                setCurrentView('dashboard');
+              }}
+              onOpenBackups={() => {
+                handleRefreshProjects();
+                setDashboardTab('backups');
+                setCurrentView('dashboard');
+              }}
+              isBackingUp={autoBackup.isBackingUp}
+              isZenMode={layoutSettings.zenMode}
+              onToggleZenMode={() => setLayoutSettings(prev => ({ ...prev, zenMode: !prev.zenMode }))}
+              onOpenGridMenu={() => {
+                if (mode === '3d') setIs3DStageOpen(true);
+                else setIsGridMenuOpen(true);
+              }}
+              toolSettings={toolSettings}
+            />
+          )}
 
           {/* Subtle Auto-Backup Notification Toast */}
           {autoBackup.recentNotification && (
-            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/95 border border-emerald-500/50 text-emerald-300 text-xs font-semibold shadow-2xl backdrop-blur-md animate-fade-in pointer-events-none">
-              <Cloud className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/95 border border-emerald-500/40 text-emerald-300 text-xs font-medium shadow-xl backdrop-blur-md pointer-events-none">
+              <Cloud className="w-3.5 h-3.5 text-emerald-400" />
               <span>{autoBackup.recentNotification}</span>
             </div>
           )}
 
-          {/* Context-Sensitive Tool Settings Bar - Animated entry/exit */}
-          <div
-            className={`w-full overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[max-height,transform,opacity] ${
-              isToolbarHidden
-                ? 'max-h-0 opacity-0 -translate-y-2 pointer-events-none'
-                : 'max-h-16 opacity-100 translate-y-0'
-            }`}
-            aria-hidden={isToolbarHidden}
-          >
-            <ToolSettingsBar
-              mode={mode}
-              activeTool={activeTool}
-              onSelectTool={setActiveTool}
-              settings={toolSettings}
-              onUpdateSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
-              selection={selection}
-              hasClipboard={Boolean(clipboard)}
-              onCut={handleCut}
-              onCopy={handleCopy}
-              onPaste={handlePaste}
-              onDelete={handleDelete}
-              onSelectAll={handleSelectAll}
-              onDeselect={handleDeselect}
-              isLayerLocked={isLayerLocked}
-              isTransparencyLocked={Boolean(activeLayer?.alphaLocked)}
-              onToggleLockTransparency={() => {
-                if (activeLayer) {
-                  handleUpdateLayer(activeLayer.id, { alphaLocked: !activeLayer.alphaLocked });
-                }
-              }}
-              activeLayerPixels={activeLayer?.pixels}
-              canvasWidth={project.width}
-              canvasHeight={project.height}
-              activeColor={activeColor}
-            />
-          </div>
-
-          {/* Main Studio Body - Canvas gets full remaining space! */}
+          {/* Main Studio Body - Canvas gets maximum space */}
           <div className="flex-1 flex overflow-hidden relative">
-            {/* Docked Toolbar (Left) - Animated entry/exit */}
-            {layoutSettings.toolbarPosition === 'left' && (
-              <div
-                className={`h-full overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,max-width,transform,opacity] shrink-0 z-30 ${
-                  isToolbarHidden || layoutSettings.zenMode
-                    ? 'w-0 max-w-0 opacity-0 -translate-x-full pointer-events-none'
-                    : 'w-12 sm:w-14 max-w-[3.5rem] opacity-100 translate-x-0'
-                }`}
-                aria-hidden={isToolbarHidden || layoutSettings.zenMode}
-              >
-                <Toolbar
-                  activeTool={activeTool}
-                  onSelectTool={setActiveTool}
-                  activeColor={activeColor}
-                  secondaryColor={secondaryColor}
-                  onSelectColor={setActiveColor}
-                  onSwapColors={() => {
-                    setActiveColor(secondaryColor);
-                    setSecondaryColor(activeColor);
-                  }}
-                  palette={project.palette}
-                  onSelectPalettePreset={colors => {
-                    setProject(p => ({ ...p, palette: colors }));
-                    setActiveColor(colors[0]);
-                  }}
-                  onUpdatePalette={handleUpdatePalette}
-                  layoutSettings={layoutSettings}
-                  toolSettings={toolSettings}
-                  onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
-                  mode={mode}
-                  onHideToolbar={() => setIsToolbarHidden(true)}
-                  selection={selection}
-                  hasClipboard={Boolean(clipboard)}
-                  onCut={handleCut}
-                  onCopy={handleCopy}
-                  onPaste={handlePaste}
-                  onDelete={handleDelete}
-                  onSelectAll={handleSelectAll}
-                  onDeselect={handleDeselect}
-                  isLayerLocked={isLayerLocked}
-                />
-              </div>
+            {/* Desktop Docked Toolbar (Left) */}
+            {!isMobileScreen && layoutSettings.toolbarPosition === 'left' && !isToolbarHidden && !layoutSettings.zenMode && (
+              <Toolbar
+                activeTool={activeTool}
+                onSelectTool={setActiveTool}
+                activeVoxelTool={activeVoxelTool}
+                onSelectVoxelTool={setActiveVoxelTool}
+                onOpen3DStage={() => setIs3DStageOpen(true)}
+                onClearVoxels={handleClear3DVoxels}
+                voxelGridSize={project.voxelGridSize || 24}
+                voxelsCount={project.voxels.length}
+                activeColor={activeColor}
+                secondaryColor={secondaryColor}
+                onSelectColor={setActiveColor}
+                onSwapColors={() => {
+                  setActiveColor(secondaryColor);
+                  setSecondaryColor(activeColor);
+                }}
+                palette={project.palette}
+                onSelectPalettePreset={colors => {
+                  setProject(p => ({ ...p, palette: colors }));
+                  setActiveColor(colors[0]);
+                }}
+                onUpdatePalette={handleUpdatePalette}
+                layoutSettings={layoutSettings}
+                toolSettings={toolSettings}
+                onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
+                mode={mode}
+                onHideToolbar={() => setIsToolbarHidden(true)}
+                selection={selection}
+                hasClipboard={Boolean(clipboard)}
+                onCut={handleCut}
+                onCopy={handleCopy}
+                onPaste={handlePaste}
+                onDelete={handleDelete}
+                onSelectAll={handleSelectAll}
+                onDeselect={handleDeselect}
+                isLayerLocked={isLayerLocked}
+                isTransparencyLocked={Boolean(activeLayer?.alphaLocked)}
+                onToggleLockTransparency={() => {
+                  if (activeLayer) {
+                    handleUpdateLayer(activeLayer.id, { alphaLocked: !activeLayer.alphaLocked });
+                  }
+                }}
+                activeLayerPixels={activeLayer?.pixels}
+                canvasWidth={project.width}
+                canvasHeight={project.height}
+              />
             )}
-
-            {/* Floating button to reveal toolbar when hidden */}
-            <button
-              onClick={() => setIsToolbarHidden(false)}
-              title="Show Toolbar"
-              aria-label="Show Toolbar"
-              className={`absolute top-3 left-3 z-30 p-2.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 text-sky-400 shadow-2xl backdrop-blur-md active:scale-95 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                isToolbarHidden && !layoutSettings.zenMode
-                  ? 'opacity-100 scale-100 pointer-events-auto'
-                  : 'opacity-0 scale-75 pointer-events-none'
-              }`}
-            >
-              <PanelLeft className="w-5 h-5" />
-            </button>
 
             {/* Central Viewport Area (2D Sprite or 3D Voxel) */}
             <main className="flex-1 relative overflow-hidden bg-slate-950 flex flex-col w-full h-full">
@@ -973,11 +1054,115 @@ export default function App() {
                   voxels={project.voxels}
                   gridSize={project.voxelGridSize || 24}
                   activeColor={activeColor}
+                  activeVoxelTool={activeVoxelTool}
+                  onSelectVoxelTool={setActiveVoxelTool}
                   toolSettings={toolSettings}
+                  onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
                   onUpdateVoxels={handleUpdateVoxels}
                   onColorPick={setActiveColor}
                   onExtrude2D={handleExtrude2D}
                 />
+              )}
+
+              {/* Zen / Maximize Canvas Compact Floating Bar */}
+              {layoutSettings.zenMode && (
+                <div
+                  className="absolute top-3 left-3 z-40 flex items-center gap-1 p-1 rounded-xl bg-slate-900/95 border border-slate-800 shadow-2xl backdrop-blur-md"
+                  onPointerDown={e => e.stopPropagation()}
+                >
+                  <button
+                    onClick={() => setLayoutSettings(prev => ({ ...prev, zenMode: false }))}
+                    title="Exit Fullscreen Canvas"
+                    className="h-9 px-2.5 rounded-lg bg-sky-500 text-white font-semibold text-xs flex items-center gap-1.5 active:scale-95 transition-all"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span>Exit Fullscreen</span>
+                  </button>
+
+                  <div className="w-px h-5 bg-slate-800 mx-0.5" />
+
+                  <button
+                    onClick={handleUndo}
+                    disabled={historyIndex.current <= 0}
+                    title="Undo"
+                    className="w-9 h-9 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-30 flex items-center justify-center"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={handleRedo}
+                    disabled={historyIndex.current >= historyStack.current.length - 1}
+                    title="Redo"
+                    className="w-9 h-9 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-30 flex items-center justify-center"
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
+
+                  {mode === '2d' ? (
+                    <>
+                      <div className="w-px h-5 bg-slate-800 mx-0.5" />
+                      <button
+                        onClick={() => setActiveTool('pencil')}
+                        title="Pencil"
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                          activeTool === 'pencil' ? 'bg-sky-500/20 text-sky-400' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setActiveTool('eraser')}
+                        title="Eraser"
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                          activeTool === 'eraser' ? 'bg-sky-500/20 text-sky-400' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Eraser className="w-4 h-4" />
+                      </button>
+                      <span
+                        className="w-5 h-5 rounded-md border border-white/80 mx-1 shrink-0"
+                        style={{ backgroundColor: activeColor }}
+                        title={`Active Color: ${activeColor}`}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-px h-5 bg-slate-800 mx-0.5" />
+                      <button
+                        onClick={() => setActiveVoxelTool('add')}
+                        title="Add Voxel"
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                          activeVoxelTool === 'add' ? 'bg-sky-500/20 text-sky-400' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setActiveVoxelTool('erase')}
+                        title="Erase Voxel"
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                          activeVoxelTool === 'erase' ? 'bg-rose-500/20 text-rose-400' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setActiveVoxelTool('camera')}
+                        title="Orbit Lock"
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                          activeVoxelTool === 'camera' ? 'bg-indigo-500/20 text-indigo-400' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Camera className="w-4 h-4" />
+                      </button>
+                      <span
+                        className="w-5 h-5 rounded-md border border-white/80 mx-1 shrink-0"
+                        style={{ backgroundColor: activeColor }}
+                        title={`Active Color: ${activeColor}`}
+                      />
+                    </>
+                  )}
+                </div>
               )}
 
               {/* Floating Real-Time Preview Panel (2D Mode) */}
@@ -991,81 +1176,17 @@ export default function App() {
               )}
             </main>
 
-            {/* Docked Toolbar (Right) - Animated entry/exit */}
-            {layoutSettings.toolbarPosition === 'right' && (
-              <div
-                className={`h-full overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,max-width,transform,opacity] shrink-0 z-30 ${
-                  isToolbarHidden || layoutSettings.zenMode
-                    ? 'w-0 max-w-0 opacity-0 translate-x-full pointer-events-none'
-                    : 'w-12 sm:w-14 max-w-[3.5rem] opacity-100 translate-x-0'
-                }`}
-                aria-hidden={isToolbarHidden || layoutSettings.zenMode}
-              >
-                <Toolbar
-                  activeTool={activeTool}
-                  onSelectTool={setActiveTool}
-                  activeColor={activeColor}
-                  secondaryColor={secondaryColor}
-                  onSelectColor={setActiveColor}
-                  onSwapColors={() => {
-                    setActiveColor(secondaryColor);
-                    setSecondaryColor(activeColor);
-                  }}
-                  palette={project.palette}
-                  onSelectPalettePreset={colors => {
-                    setProject(p => ({ ...p, palette: colors }));
-                    setActiveColor(colors[0]);
-                  }}
-                  onUpdatePalette={handleUpdatePalette}
-                  layoutSettings={layoutSettings}
-                  toolSettings={toolSettings}
-                  onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
-                  mode={mode}
-                  onHideToolbar={() => setIsToolbarHidden(true)}
-                  selection={selection}
-                  hasClipboard={Boolean(clipboard)}
-                  onCut={handleCut}
-                  onCopy={handleCopy}
-                  onPaste={handlePaste}
-                  onDelete={handleDelete}
-                  onSelectAll={handleSelectAll}
-                  onDeselect={handleDeselect}
-                  isLayerLocked={isLayerLocked}
-                />
-              </div>
-            )}
-
-            {/* Desktop Docked Layer Panel (ONLY on wide screens >= 1024px) */}
-            {!isMobileScreen && mode === '2d' && !layoutSettings.zenMode && (
-              <LayerPanel
-                layers={currentFrame.layers}
-                activeLayerId={project.activeLayerId || currentFrame.layers[0]?.id}
-                width={project.width}
-                height={project.height}
-                onSelectLayer={id => setProject(p => ({ ...p, activeLayerId: id }))}
-                onAddLayer={handleAddLayer}
-                onDuplicateLayer={handleDuplicateLayer}
-                onDeleteLayer={handleDeleteLayer}
-                onMergeDown={handleMergeDown}
-                onMoveLayer={handleMoveLayer}
-                onUpdateLayer={handleUpdateLayer}
-              />
-            )}
-          </div>
-
-          {/* Docked Toolbar (Bottom) - Animated entry/exit */}
-          {layoutSettings.toolbarPosition === 'bottom' && (
-            <div
-              className={`w-full overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[max-height,transform,opacity] shrink-0 z-30 ${
-                isToolbarHidden || layoutSettings.zenMode
-                  ? 'max-h-0 opacity-0 translate-y-full pointer-events-none'
-                  : 'max-h-20 opacity-100 translate-y-0'
-              }`}
-              aria-hidden={isToolbarHidden || layoutSettings.zenMode}
-            >
+            {/* Desktop Docked Toolbar (Right) */}
+            {!isMobileScreen && layoutSettings.toolbarPosition === 'right' && !isToolbarHidden && !layoutSettings.zenMode && (
               <Toolbar
                 activeTool={activeTool}
                 onSelectTool={setActiveTool}
+                activeVoxelTool={activeVoxelTool}
+                onSelectVoxelTool={setActiveVoxelTool}
+                onOpen3DStage={() => setIs3DStageOpen(true)}
+                onClearVoxels={handleClear3DVoxels}
+                voxelGridSize={project.voxelGridSize || 24}
+                voxelsCount={project.voxels.length}
                 activeColor={activeColor}
                 secondaryColor={secondaryColor}
                 onSelectColor={setActiveColor}
@@ -1093,10 +1214,47 @@ export default function App() {
                 onSelectAll={handleSelectAll}
                 onDeselect={handleDeselect}
                 isLayerLocked={isLayerLocked}
+                isTransparencyLocked={Boolean(activeLayer?.alphaLocked)}
+                onToggleLockTransparency={() => {
+                  if (activeLayer) {
+                    handleUpdateLayer(activeLayer.id, { alphaLocked: !activeLayer.alphaLocked });
+                  }
+                }}
+                activeLayerPixels={activeLayer?.pixels}
+                canvasWidth={project.width}
+                canvasHeight={project.height}
               />
-            </div>
-          )}
+            )}
 
+            {/* Desktop Docked Layer Panel (ONLY on wide screens >= 1024px) */}
+            {!isMobileScreen && mode === '2d' && !layoutSettings.zenMode && (
+              <LayerPanel
+                layers={currentFrame.layers}
+                activeLayerId={project.activeLayerId || currentFrame.layers[0]?.id}
+                width={project.width}
+                height={project.height}
+                onSelectLayer={id => setProject(p => ({ ...p, activeLayerId: id }))}
+                onAddLayer={handleAddLayer}
+                onDuplicateLayer={handleDuplicateLayer}
+                onDeleteLayer={handleDeleteLayer}
+                onMergeDown={handleMergeDown}
+                onMoveLayer={handleMoveLayer}
+                onUpdateLayer={handleUpdateLayer}
+                onToggleAllLayersVisibility={handleToggleAllLayersVisibility}
+                onSoloLayer={handleSoloLayer}
+              />
+            )}
+          </div>
+
+          {/* Desktop Toolbar Reveal Trigger if hidden */}
+          {!isMobileScreen && isToolbarHidden && !layoutSettings.zenMode && (
+            <button
+              onClick={() => setIsToolbarHidden(false)}
+              className="fixed bottom-24 left-3 z-30 px-2.5 py-2 rounded-xl bg-slate-900/95 border border-slate-700 text-xs text-sky-400 shadow-xl"
+            >
+              Show Tools
+            </button>
+          )}
 
           {/* Desktop Timeline (ONLY on wide screens >= 1024px) */}
           {!isMobileScreen && mode === '2d' && !layoutSettings.zenMode && (
@@ -1113,10 +1271,66 @@ export default function App() {
             />
           )}
 
+          {/* Ergonomic Mobile / Android Bottom Studio Dock */}
+          {isMobileScreen && !layoutSettings.zenMode && (
+            <MobileStudioDock
+              mode={mode}
+              activeTool={activeTool}
+              onSelectTool={setActiveTool}
+              activeVoxelTool={activeVoxelTool}
+              onSelectVoxelTool={setActiveVoxelTool}
+              onOpen3DStage={() => setIs3DStageOpen(true)}
+              onClearVoxels={handleClear3DVoxels}
+              voxelGridSize={project.voxelGridSize || 24}
+              voxelsCount={project.voxels.length}
+              activeColor={activeColor}
+              secondaryColor={secondaryColor}
+              onSelectColor={setActiveColor}
+              onSwapColors={() => {
+                setActiveColor(secondaryColor);
+                setSecondaryColor(activeColor);
+              }}
+              palette={project.palette}
+              onSelectPalettePreset={colors => {
+                setProject(p => ({ ...p, palette: colors }));
+                setActiveColor(colors[0]);
+              }}
+              onUpdatePalette={handleUpdatePalette}
+              toolSettings={toolSettings}
+              onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
+              layersCount={currentFrame.layers.length}
+              framesCount={project.frames.length}
+              onOpenLayers={() => setShowMobileLayers(true)}
+              onOpenTimeline={() => setShowMobileTimeline(true)}
+              onOpenGridMenu={() => {
+                if (mode === '3d') setIs3DStageOpen(true);
+                else setIsGridMenuOpen(true);
+              }}
+              selection={selection}
+              hasClipboard={Boolean(clipboard)}
+              onCut={handleCut}
+              onCopy={handleCopy}
+              onPaste={handlePaste}
+              onDelete={handleDelete}
+              onSelectAll={handleSelectAll}
+              onDeselect={handleDeselect}
+              isLayerLocked={isLayerLocked}
+              isTransparencyLocked={Boolean(activeLayer?.alphaLocked)}
+              onToggleLockTransparency={() => {
+                if (activeLayer) {
+                  handleUpdateLayer(activeLayer.id, { alphaLocked: !activeLayer.alphaLocked });
+                }
+              }}
+              activeLayerPixels={activeLayer?.pixels}
+              canvasWidth={project.width}
+              canvasHeight={project.height}
+            />
+          )}
+
           {/* Mobile Slide-Up Bottom Sheet for Layers */}
           {isMobileScreen && showMobileLayers && (
-            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center">
-              <div className="bg-slate-900 border-t border-slate-700 rounded-t-3xl w-full max-h-[75vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center" onClick={() => setShowMobileLayers(false)}>
+              <div onClick={e => e.stopPropagation()} className="bg-slate-900 border-t border-slate-700 rounded-t-3xl w-full max-h-[75vh] flex flex-col shadow-2xl overflow-hidden">
                 <LayerPanel
                   layers={currentFrame.layers}
                   activeLayerId={project.activeLayerId || currentFrame.layers[0]?.id}
@@ -1129,6 +1343,8 @@ export default function App() {
                   onMergeDown={handleMergeDown}
                   onMoveLayer={handleMoveLayer}
                   onUpdateLayer={handleUpdateLayer}
+                  onToggleAllLayersVisibility={handleToggleAllLayersVisibility}
+                  onSoloLayer={handleSoloLayer}
                   onClose={() => setShowMobileLayers(false)}
                 />
               </div>
@@ -1137,13 +1353,13 @@ export default function App() {
 
           {/* Mobile Slide-Up Bottom Sheet for Timeline */}
           {isMobileScreen && showMobileTimeline && (
-            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center">
-              <div className="bg-slate-900 border-t border-slate-700 rounded-t-3xl w-full p-2 flex flex-col shadow-2xl">
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center" onClick={() => setShowMobileTimeline(false)}>
+              <div onClick={e => e.stopPropagation()} className="bg-slate-900 border-t border-slate-700 rounded-t-3xl w-full p-2 flex flex-col shadow-2xl">
                 <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800">
                   <span className="font-semibold text-xs text-white">Animation Timeline</span>
                   <button
                     onClick={() => setShowMobileTimeline(false)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1165,79 +1381,28 @@ export default function App() {
         </div>
       )}
 
-      {/* Native Android Mobile Bottom Navigation Bar (ALWAYS Visible on Mobile) */}
-      <nav className="h-14 bg-slate-900 border-t border-slate-800/80 flex items-center justify-around px-2 z-40 select-none shadow-2xl flex-shrink-0">
-        {/* Editor Tab */}
-        <button
-          onClick={() => setCurrentView('editor')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl transition-all ${
-            currentView === 'editor'
-              ? 'text-sky-400 font-bold scale-105'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Paintbrush className="w-4 h-4" />
-          <span className="text-[10px]">Editor</span>
-        </button>
+      {/* Unified Grid, Snap & Backdrop Popover (2D) */}
+      <GridMenuPopover
+        isOpen={isGridMenuOpen}
+        onClose={() => setIsGridMenuOpen(false)}
+        settings={toolSettings}
+        onUpdateSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
+      />
 
-        {/* Dashboard / Assets Tab */}
-        <button
-          onClick={() => {
-            handleRefreshProjects();
-            setCurrentView('dashboard');
-          }}
-          className={`flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl transition-all ${
-            currentView === 'dashboard'
-              ? 'text-sky-400 font-bold scale-105'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <FolderKanban className="w-4 h-4" />
-          <span className="text-[10px]">Assets</span>
-        </button>
-
-        {/* Layers (in Editor 2D Mode) */}
-        {currentView === 'editor' && mode === '2d' && (
-          <button
-            onClick={() => setShowMobileLayers(true)}
-            className="flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl text-slate-400 hover:text-white transition-all relative"
-          >
-            <LayersIcon className="w-4 h-4" />
-            <span className="text-[10px]">Layers</span>
-            <span className="absolute top-0 right-2 w-3.5 h-3.5 rounded-full bg-slate-800 border border-slate-700 text-[9px] font-mono flex items-center justify-center text-sky-400">
-              {currentFrame.layers.length}
-            </span>
-          </button>
-        )}
-
-        {/* Timeline Frames (in Editor 2D Mode) */}
-        {currentView === 'editor' && mode === '2d' && (
-          <button
-            onClick={() => setShowMobileTimeline(true)}
-            className="flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl text-slate-400 hover:text-white transition-all relative"
-          >
-            <Film className="w-4 h-4" />
-            <span className="text-[10px]">Frames</span>
-            <span className="absolute top-0 right-2 w-3.5 h-3.5 rounded-full bg-slate-800 border border-slate-700 text-[9px] font-mono flex items-center justify-center text-sky-400">
-              {project.frames.length}
-            </span>
-          </button>
-        )}
-
-        {/* Export Button */}
-        <button
-          onClick={() => setIsExportOpen(true)}
-          className="flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-xl text-slate-400 hover:text-sky-400 transition-all"
-        >
-          <Download className="w-4 h-4" />
-          <span className="text-[10px]">Export</span>
-        </button>
-      </nav>
-
-      {/* Android Gesture Navigation Bar Pill */}
-      <div className="h-4 bg-slate-950 flex items-center justify-center pointer-events-none">
-        <div className="w-24 h-1 rounded-full bg-slate-600/70" />
-      </div>
+      {/* 3D Stage, Grid, Floor Elevation & Model Transforms Sheet (3D) */}
+      <VoxelStageSheet
+        isOpen={is3DStageOpen}
+        onClose={() => setIs3DStageOpen(false)}
+        gridSize={project.voxelGridSize || 24}
+        voxelsCount={project.voxels.length}
+        toolSettings={toolSettings}
+        onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
+        onExtrude2D={handleExtrude2D}
+        onRotate90={handleRotate3DVoxels90}
+        onMirrorModelX={handleMirror3DVoxelsX}
+        onMirrorModelZ={handleMirror3DVoxelsZ}
+        onClearVoxels={handleClear3DVoxels}
+      />
 
       {/* Export Modal */}
       {isExportOpen && (
@@ -1262,6 +1427,16 @@ export default function App() {
       {isApkModalOpen && (
         <ApkBundleModal
           onClose={() => setIsApkModalOpen(false)}
+          onOpenGitHubPush={() => setIsGitHubModalOpen(true)}
+        />
+      )}
+
+      {/* Connect & Push to GitHub Modal */}
+      {isGitHubModalOpen && (
+        <GitHubPushModal
+          onClose={() => setIsGitHubModalOpen(false)}
+          sessionId={githubSessionId}
+          onSessionChange={setGithubSessionId}
         />
       )}
     </MobileFrame>

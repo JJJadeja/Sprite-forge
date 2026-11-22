@@ -69,7 +69,6 @@ export function useContinuousPress({
     onPointerDown: start,
     onPointerUp: stop,
     onPointerLeave: stop,
-    onPointerCancel: stop,
-    stop
+    onPointerCancel: stop
   };
 }

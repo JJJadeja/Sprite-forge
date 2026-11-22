@@ -20,28 +20,26 @@ import {
   Sliders, 
   Gamepad2, 
   Smartphone, 
-  Wifi, 
-  BatteryMedium, 
-  Clock, 
   Check, 
   X,
-  Palette,
-  Maximize2,
   Package,
   Cloud,
   RotateCcw,
-  ShieldCheck
+  FolderArchive,
+  Github
 } from 'lucide-react';
 import { RestorePointsManager } from './RestorePointsManager';
 import { getAllRestorePoints } from '../utils/backupStorage';
+import { downloadAppSourceZip } from '../utils/appSourceDownload';
 
 interface DashboardProps {
   projects: Project[];
   activeProjectId: string;
-  onSelectProject: (project: Project) => void;
+  onSelectProject: (project: Project, explicitMode?: '2d' | '3d') => void;
   onRefreshProjects: () => void;
   onOpenGesturesGuide: () => void;
   onOpenApkBundle?: () => void;
+  onOpenGitHubPush?: () => void;
   isFrameView: boolean;
   onToggleFrameView: () => void;
   initialTab?: 'gallery' | 'backups';
@@ -55,6 +53,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onRefreshProjects,
   onOpenGesturesGuide,
   onOpenApkBundle,
+  onOpenGitHubPush,
   isFrameView,
   onToggleFrameView,
   initialTab,
@@ -76,6 +75,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
   const [restorePointsCount, setRestorePointsCount] = useState<number>(0);
   const [showWizard, setShowWizard] = useState(false);
+  const [isDownloadingZip, setIsDownloadingZip] = useState(false);
+
+  const handleDownloadAppZip = async () => {
+    if (isDownloadingZip) return;
+    setIsDownloadingZip(true);
+    try {
+      await downloadAppSourceZip();
+    } catch (err) {
+      console.error('Failed to download SpriteForge ZIP:', err);
+    } finally {
+      setIsDownloadingZip(false);
+    }
+  };
 
   useEffect(() => {
     setRestorePointsCount(getAllRestorePoints().length);
@@ -95,26 +107,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const filtered = projects.filter(p => {
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
     if (!matchesSearch) return false;
-    if (filterType === '2d') return p.voxels.length === 0 || p.frames.length > 0;
-    if (filterType === '3d') return p.voxels.length > 0;
+    if (filterType === '2d') return p.preferredMode !== '3d';
+    if (filterType === '3d') return p.preferredMode === '3d' || p.voxels.length > 0;
     return true;
   });
 
   // Handle Create and Start Editing
   const handleCreateAndEdit = () => {
+    const targetMode: '2d' | '3d' = wizardTemplate === 'chest' ? '3d' : wizardMode;
     const newProj = createNewProjectFromWizard({
       name: wizardName.trim() || 'New Game Asset',
       width: wizardSize,
       height: wizardSize,
       engine: wizardEngine,
       palette: wizardPalette,
-      mode: wizardMode,
+      mode: targetMode,
       starterTemplate: wizardTemplate === 'blank' ? undefined : wizardTemplate
     });
 
     saveCurrentProject(newProj);
     onRefreshProjects();
-    onSelectProject(newProj);
+    onSelectProject(newProj, targetMode);
     setShowWizard(false);
   };
 
@@ -153,52 +166,69 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 select-none overflow-y-auto">
-      {/* Android Native Status Bar */}
-      <div className="h-7 px-4 bg-slate-950 flex items-center justify-between text-[11px] font-semibold text-slate-400 select-none border-b border-slate-900">
-        <span>9:41</span>
-        <div className="flex items-center gap-2">
-          <Wifi className="w-3.5 h-3.5" />
-          <span className="text-[10px] font-mono">5G</span>
-          <div className="flex items-center gap-1">
-            <span className="text-[10px]">98%</span>
-            <BatteryMedium className="w-3.5 h-3.5 text-emerald-400" />
-          </div>
-        </div>
-      </div>
-
-      {/* Android Top App Bar */}
-      <div className="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-sky-500/20 text-white font-black text-sm">
+      {/* Studio Top Bar */}
+      <div className="h-14 px-4 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-md">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-sky-500 flex items-center justify-center shadow-md shadow-sky-500/20 text-white font-bold text-sm shrink-0">
             SF
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold text-white tracking-tight">SpriteForge</h1>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30">
-                Android Native
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">Game Asset Studio & Engine Exporter</p>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">SpriteForge</h1>
+            <p className="text-[11px] text-slate-400 truncate">Sprite & Voxel Studio</p>
           </div>
         </div>
 
-        {/* View Frame Mode & Quick Help */}
-        <div className="flex items-center gap-2">
+        {/* Studio Utility Actions */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {currentProject && (
+            <button
+              onClick={() => onSelectProject(currentProject)}
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all whitespace-nowrap"
+            >
+              <span className="hidden sm:inline">Resume Editor</span>
+              <span className="sm:hidden">Editor</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <button
             onClick={onToggleFrameView}
-            title={isFrameView ? "Switch to Fullscreen Native View" : "Switch to Android Device Frame"}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition-colors"
+            title={isFrameView ? "Switch to Fullscreen View" : "Switch to Phone Frame Preview"}
+            className="hidden sm:flex h-9 items-center gap-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition-colors"
           >
             <Smartphone className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden sm:inline">{isFrameView ? "Full App" : "Device Frame"}</span>
+            <span>{isFrameView ? "Full View" : "Frame"}</span>
           </button>
+
+          <button
+            onClick={handleDownloadAppZip}
+            disabled={isDownloadingZip}
+            title="Download full SpriteForge app codebase (.zip)"
+            aria-label="Download SpriteForge App ZIP"
+            className="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 border border-slate-700 text-sky-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all whitespace-nowrap"
+          >
+            <FolderArchive className="w-4 h-4 text-sky-400" />
+            <span className="hidden sm:inline">{isDownloadingZip ? 'Zipping...' : 'App ZIP'}</span>
+            <span className="sm:hidden">{isDownloadingZip ? '...' : 'ZIP'}</span>
+          </button>
+
+          {onOpenGitHubPush && (
+            <button
+              onClick={onOpenGitHubPush}
+              title="Connect & Push SpriteForge to GitHub"
+              aria-label="Connect and Push to GitHub"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all whitespace-nowrap"
+            >
+              <Github className="w-4 h-4" />
+              <span className="hidden sm:inline">GitHub</span>
+            </button>
+          )}
 
           {onOpenApkBundle && (
             <button
               onClick={onOpenApkBundle}
-              title="Mobile APK Test Bundle"
-              className="p-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-400 hover:text-emerald-300 transition-colors"
+              title="Android APK Bundle"
+              className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 flex items-center justify-center transition-colors"
             >
               <Package className="w-4 h-4" />
             </button>
@@ -206,8 +236,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           <button
             onClick={onOpenGesturesGuide}
-            title="Touch Gestures"
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 transition-colors"
+            title="Touch Gestures Guide"
+            className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 flex items-center justify-center transition-colors"
           >
             <Sparkles className="w-4 h-4" />
           </button>
@@ -215,27 +245,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Main Content Area */}
-      <div className="p-4 max-w-4xl mx-auto w-full space-y-5 pb-24">
+      <div className="p-4 max-w-4xl mx-auto w-full space-y-5 pb-10">
         {/* Hero Create Action Card */}
-        <div className="p-5 rounded-3xl bg-gradient-to-br from-indigo-950/70 via-slate-900 to-sky-950/60 border border-indigo-800/40 shadow-2xl relative overflow-hidden">
-          <div className="relative z-10">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold uppercase tracking-wider">
-                Asset Hub
-              </span>
-              <span className="text-xs text-slate-400">• Ready for Unity, Unreal & Godot</span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-black text-white mb-1.5">
+        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-lg">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-wider text-sky-400 mb-1">
+              2D Sprites · 3D Voxels · Engine Exports
+            </p>
+            <h2 className="text-lg sm:text-xl font-bold text-white mb-1.5">
               Create New Game Asset
             </h2>
-            <p className="text-xs text-slate-300 max-w-lg mb-4 leading-relaxed">
-              Design 2D sprite animations and 3D voxel models with touch gestures, layers, and instant multi-engine exports (PNG, OBJ, FBX).
+            <p className="text-xs text-slate-400 max-w-lg mb-4 leading-relaxed">
+              Design multi-layer pixel animations and 3D voxel meshes with clean touch tools and instant Unity, Unreal, or Godot exports.
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 onClick={() => {
                   setWizardMode('2d');
+                  setWizardTemplate('blank');
                   setShowWizard(true);
                 }}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-sky-500/25 active:scale-95 transition-all"
@@ -247,6 +275,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 onClick={() => {
                   setWizardMode('3d');
+                  setWizardTemplate('blank');
                   setShowWizard(true);
                 }}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs active:scale-95 transition-all"
@@ -257,6 +286,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
               <button
                 onClick={() => {
+                  setWizardMode('2d');
                   setWizardTemplate('knight');
                   setShowWizard(true);
                 }}
@@ -367,54 +397,51 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {filtered.map(project => {
               const isActive = project.id === activeProjectId;
-              const has3D = project.voxels.length > 0;
-              const hasFrames = project.frames.length > 1;
+              const has3D = project.preferredMode === '3d' || project.voxels.length > 0;
+              const is2DEmpty = project.frames.every(f => f.layers.every(l => l.pixels.every(px => !px)));
 
               return (
                 <div
                   key={project.id}
                   onClick={() => onSelectProject(project)}
-                  className={`group p-3.5 rounded-3xl border transition-all cursor-pointer relative flex flex-col justify-between ${
+                  className={`group p-3.5 rounded-2xl border transition-all cursor-pointer relative flex flex-col justify-between ${
                     isActive
-                      ? 'bg-slate-900/95 border-sky-500 shadow-xl ring-1 ring-sky-500/50'
-                      : 'bg-slate-900/60 border-slate-800 hover:bg-slate-900 hover:border-slate-700 shadow-md'
+                      ? 'bg-slate-900 border-sky-500 shadow-lg ring-1 ring-sky-500/40'
+                      : 'bg-slate-900/70 border-slate-800 hover:bg-slate-900 hover:border-slate-700'
                   }`}
                 >
                   <div>
-                    {/* Thumbnail Preview & Badges */}
-                    <div className="relative w-full h-32 rounded-2xl checker-bg border border-slate-800/80 flex items-center justify-center overflow-hidden mb-3">
-                      <ProjectThumbnail project={project} />
-
-                      {/* Engine Badge */}
-                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md border border-slate-700/60 text-[10px] font-mono text-slate-300 capitalize">
-                        {project.settings?.engine || 'Unity'}
-                      </div>
-
-                      {/* 2D / 3D indicators */}
-                      <div className="absolute top-2 right-2 flex items-center gap-1">
-                        {has3D && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-indigo-500/80 text-white text-[10px] font-bold">
-                            3D
+                    {/* Thumbnail Preview */}
+                    <div className="relative w-full h-32 rounded-xl checker-bg border border-slate-800 flex items-center justify-center overflow-hidden mb-3">
+                      {has3D && is2DEmpty ? (
+                        <div className="flex flex-col items-center gap-1.5 text-sky-400">
+                          <Box className="w-8 h-8" />
+                          <span className="text-[11px] font-mono tabular-nums text-slate-300">
+                            {project.voxels.length} voxels
                           </span>
-                        )}
-                        <span className="px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300 text-[10px] font-mono">
-                          {project.width}×{project.height}
-                        </span>
-                      </div>
+                        </div>
+                      ) : (
+                        <ProjectThumbnail project={project} />
+                      )}
                     </div>
 
-                    {/* Asset Name and Metadata */}
+                    {/* Asset Name and Clean Typographic Metadata */}
                     <div className="flex items-center justify-between mb-1">
-                      <h4 className="text-sm font-bold text-white group-hover:text-sky-400 transition-colors truncate">
+                      <h4 className="text-sm font-semibold text-white group-hover:text-sky-400 transition-colors truncate">
                         {project.name}
                       </h4>
+                      {has3D && (
+                        <span className="text-[10px] font-mono text-indigo-400 shrink-0 ml-2">3D</span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mb-3">
-                      <span>{project.frames.length} frame{project.frames.length > 1 ? 's' : ''}</span>
-                      <span>•</span>
-                      <span>{project.voxels.length} voxels</span>
-                      <span>•</span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 font-mono tabular-nums mb-3">
+                      <span className="capitalize">{project.settings?.engine || 'Unity'}</span>
+                      <span className="text-slate-600">·</span>
+                      <span>{project.width}×{project.height}</span>
+                      <span className="text-slate-600">·</span>
+                      <span>{project.frames.length}f</span>
+                      <span className="text-slate-600">·</span>
                       <span>{formatTimeAgo(project.updatedAt)}</span>
                     </div>
                   </div>
@@ -622,11 +649,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
       )}
-
-      {/* Android Bottom Navigation Pill */}
-      <div className="fixed bottom-0 left-0 right-0 h-6 bg-slate-950/90 backdrop-blur-md flex items-center justify-center pointer-events-none z-40">
-        <div className="w-28 h-1 rounded-full bg-slate-600" />
-      </div>
     </div>
   );
 };

@@ -3,52 +3,53 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Voxel, VoxelToolType, ToolSettings } from '../types/sprite';
-import { 
-  Plus, 
-  Trash2, 
-  Paintbrush, 
-  Pipette, 
-  RotateCw, 
-  Layers, 
-  Compass, 
-  Sun,
-  Eye,
-  Minimize2,
-  Box,
-  Wand2,
-  Camera
-} from 'lucide-react';
+import { Wand2, X } from 'lucide-react';
 import { CameraNavigator3D, ViewPreset } from './CameraNavigator3D';
-import { useTouchGestures } from '../hooks/useTouchGestures';
 
 interface ModelEditor3DProps {
   voxels: Voxel[];
   gridSize: number;
   activeColor: string;
+  activeVoxelTool: VoxelToolType;
+  onSelectVoxelTool: (tool: VoxelToolType) => void;
   toolSettings: ToolSettings;
+  onUpdateToolSettings: (updates: Partial<ToolSettings>) => void;
   onUpdateVoxels: (newVoxels: Voxel[]) => void;
   onColorPick: (color: string) => void;
   onExtrude2D: () => void;
 }
 
+const _vec3A = new THREE.Vector3();
+const _vec3B = new THREE.Vector3();
+const _mat4 = new THREE.Matrix4();
+const _color = new THREE.Color();
+
 export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
   voxels,
   gridSize,
   activeColor,
+  activeVoxelTool,
+  onSelectVoxelTool,
   toolSettings,
+  onUpdateToolSettings,
   onUpdateVoxels,
   onColorPick,
   onExtrude2D
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const [boxStart, setBoxStart] = useState<{ x: number; y: number; z: number } | null>(null);
 
-  // Tools
-  const [activeVoxelTool, setActiveVoxelTool] = useState<VoxelToolType>('add');
-  const [autoRotate, setAutoRotate] = useState<boolean>(false);
-  const [showGrid, setShowGrid] = useState<boolean>(true);
-  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const showGrid = toolSettings.voxelShowGrid !== false;
+  const autoRotate = Boolean(toolSettings.voxelAutoRotate);
+  const sliceY = Math.min(gridSize - 1, Math.max(0, toolSettings.voxelSliceY ?? 0));
 
-  // Three.js internal references
+  // Clear pending box corner if user leaves box tool
+  useEffect(() => {
+    if (activeVoxelTool !== 'box' && boxStart) {
+      setBoxStart(null);
+    }
+  }, [activeVoxelTool, boxStart]);
+
   const threeRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
@@ -56,16 +57,25 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     controls: OrbitControls;
     instancedMesh: THREE.InstancedMesh | null;
     gridHelper: THREE.GridHelper | null;
-    ghostMesh: THREE.Mesh | null;
+    baseGridHelper: THREE.GridHelper | null;
+    ghostMesh: THREE.Mesh;
+    boxAnchorMesh: THREE.Mesh;
+    boxPreviewMesh: THREE.Mesh;
+    symPlaneX: THREE.Mesh;
+    symPlaneY: THREE.Mesh;
+    symPlaneZ: THREE.Mesh;
     raycaster: THREE.Raycaster;
     mouse: THREE.Vector2;
     plane: THREE.Mesh;
     isSoftwareGl: boolean;
-    frameId: number;
+    camTween: {
+      pos: THREE.Vector3;
+      target: THREE.Vector3;
+    } | null;
     requestRender: () => void;
   } | null>(null);
 
-  // Synchronize voxels state to mutable ref for pointer handlers
+  // Sync props to mutable refs for event handlers
   const voxelsRef = useRef<Voxel[]>(voxels);
   useEffect(() => {
     voxelsRef.current = voxels;
@@ -86,12 +96,21 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     toolSettingsRef.current = toolSettings;
   }, [toolSettings]);
 
-  // Three.js Scene Setup (Mount once)
+  const gridSizeRef = useRef<number>(gridSize);
+  useEffect(() => {
+    gridSizeRef.current = gridSize;
+  }, [gridSize]);
+
+  const boxStartRef = useRef<{ x: number; y: number; z: number } | null>(boxStart);
+  useEffect(() => {
+    boxStartRef.current = boxStart;
+  }, [boxStart]);
+
+  // Mount Three.js scene once
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    // Detect software WebGL per Three.js guidelines
     const isSoftwareGl = (() => {
       const gl = document.createElement('canvas').getContext('webgl2');
       if (!gl) return true;
@@ -104,14 +123,11 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x090d16);
-    scene.fog = new THREE.Fog(0x090d16, 35, 90);
+    scene.fog = new THREE.Fog(0x090d16, 40, 100);
 
-    const camera = new THREE.PerspectiveCamera(
-      45,
-      container.clientWidth / container.clientHeight,
-      0.1,
-      200
-    );
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 220);
     camera.position.set(22, 18, 26);
 
     const renderer = new THREE.WebGLRenderer({
@@ -119,42 +135,46 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true
     });
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(w, h);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.touchAction = 'none';
+    renderer.domElement.style.display = 'block';
 
     container.appendChild(renderer.domElement);
 
-    // OrbitControls
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
     controls.target.set(0, 4, 0);
-    controls.maxPolarAngle = Math.PI / 2 + 0.1; // Allow slight under-view but keep ground orientation
+    controls.maxPolarAngle = Math.PI / 2 + 0.12;
     controls.minDistance = 5;
-    controls.maxDistance = 75;
+    controls.maxDistance = 80;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN
+    };
 
-    // RoomEnvironment Studio PMREM Reflection
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     pmremGenerator.dispose();
 
-    // 3-point Studio Lighting Rig
-    const keyLight = new THREE.DirectionalLight(0xfffaed, 2.8);
-    keyLight.position.set(15, 30, 20);
+    // 3-Point Studio Lighting Rig
+    const keyLight = new THREE.DirectionalLight(0xfffaed, 2.6);
+    keyLight.position.set(16, 32, 20);
     keyLight.castShadow = !isSoftwareGl;
     if (keyLight.castShadow) {
       keyLight.shadow.mapSize.width = 1024;
       keyLight.shadow.mapSize.height = 1024;
       keyLight.shadow.camera.near = 1;
-      keyLight.shadow.camera.far = 70;
+      keyLight.shadow.camera.far = 75;
       keyLight.shadow.bias = -0.0005;
       keyLight.shadow.normalBias = 0.02;
-      const d = 20;
+      const d = 22;
       keyLight.shadow.camera.left = -d;
       keyLight.shadow.camera.right = d;
       keyLight.shadow.camera.top = d;
@@ -162,55 +182,117 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     }
     scene.add(keyLight);
 
-    const fillLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 1.4);
+    const fillLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 1.35);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.2);
-    rimLight.position.set(-15, 12, -20);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.15);
+    rimLight.position.set(-16, 12, -20);
     scene.add(rimLight);
 
-    // Soft Contact Shadow Plane Grounding
-    const shadowGeo = new THREE.PlaneGeometry(60, 60);
-    const shadowMat = new THREE.ShadowMaterial({
-      opacity: 0.35
-    });
+    // Contact Shadow Ground Plane
+    const shadowGeo = new THREE.PlaneGeometry(72, 72);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.35 });
     const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
     shadowPlane.rotation.x = -Math.PI / 2;
-    shadowPlane.position.y = -0.01;
+    shadowPlane.position.y = -0.015;
     shadowPlane.receiveShadow = !isSoftwareGl;
     scene.add(shadowPlane);
 
-    // Floor Grid Helper
-    const gridHelper = new THREE.GridHelper(32, 32, 0x38bdf8, 0x1e293b);
-    gridHelper.position.y = 0;
-    scene.add(gridHelper);
-
-    // Invisible Raycasting Ground Plane for placing initial voxels
-    const planeGeo = new THREE.PlaneGeometry(100, 100);
+    // Invisible Raycasting Build Floor Plane
+    const planeGeo = new THREE.PlaneGeometry(120, 120);
     const planeMat = new THREE.MeshBasicMaterial({ visible: false });
     const groundHitPlane = new THREE.Mesh(planeGeo, planeMat);
     groundHitPlane.rotation.x = -Math.PI / 2;
     scene.add(groundHitPlane);
 
-    // Ghost Preview Voxel (semi-transparent indicator)
-    const ghostGeo = new THREE.BoxGeometry(1.02, 1.02, 1.02);
+    // Ghost Preview Mesh
+    const ghostGeo = new THREE.BoxGeometry(1.03, 1.03, 1.03);
     const ghostMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.5,
-      roughness: 0.2
+      opacity: 0.48,
+      roughness: 0.2,
+      depthWrite: false
     });
     const ghostMesh = new THREE.Mesh(ghostGeo, ghostMat);
     ghostMesh.visible = false;
     scene.add(ghostMesh);
 
+    // Box Corner 1 Anchor & Box Preview Volume
+    const boxAnchorGeo = new THREE.BoxGeometry(1.06, 1.06, 1.06);
+    const boxAnchorMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      emissive: new THREE.Color(0x0284c7),
+      emissiveIntensity: 0.5,
+      depthWrite: false
+    });
+    const boxAnchorMesh = new THREE.Mesh(boxAnchorGeo, boxAnchorMat);
+    boxAnchorMesh.visible = false;
+    scene.add(boxAnchorMesh);
+
+    const boxPreviewGeo = new THREE.BoxGeometry(1, 1, 1);
+    const boxPreviewMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false
+    });
+    const boxPreviewMesh = new THREE.Mesh(boxPreviewGeo, boxPreviewMat);
+    boxPreviewMesh.visible = false;
+    scene.add(boxPreviewMesh);
+
+    // Symmetry Guide Planes
+    const symGeo = new THREE.PlaneGeometry(32, 32);
+    const symPlaneX = new THREE.Mesh(
+      symGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        transparent: true,
+        opacity: 0.1,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    symPlaneX.rotation.y = Math.PI / 2;
+    symPlaneX.visible = false;
+    scene.add(symPlaneX);
+
+    const symPlaneY = new THREE.Mesh(
+      symGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.1,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    symPlaneY.rotation.x = Math.PI / 2;
+    symPlaneY.visible = false;
+    scene.add(symPlaneY);
+
+    const symPlaneZ = new THREE.Mesh(
+      symGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.1,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    symPlaneZ.visible = false;
+    scene.add(symPlaneZ);
+
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
 
-    // Render loop and requestRender helper
     let renderBusy = false;
     let renderDirty = false;
     let animFrameId = 0;
+    let lastTime = performance.now();
 
     const requestRender = () => {
       if (renderBusy) {
@@ -218,16 +300,50 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
         return;
       }
       renderBusy = true;
-      animFrameId = requestAnimationFrame(() => {
+      animFrameId = requestAnimationFrame((now) => {
         renderDirty = false;
+        const dt = Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        const state = threeRef.current;
+        if (state?.camTween) {
+          const lambda = 10;
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, state.camTween.pos.x, lambda, dt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, state.camTween.pos.y, lambda, dt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, state.camTween.pos.z, lambda, dt);
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, state.camTween.target.x, lambda, dt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, state.camTween.target.y, lambda, dt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, state.camTween.target.z, lambda, dt);
+
+          const remaining =
+            camera.position.distanceTo(state.camTween.pos) +
+            controls.target.distanceTo(state.camTween.target);
+          if (remaining < 0.03) {
+            camera.position.copy(state.camTween.pos);
+            controls.target.copy(state.camTween.target);
+            state.camTween = null;
+          } else {
+            renderDirty = true;
+          }
+        }
+
         controls.update();
         renderer.render(scene, camera);
         renderBusy = false;
-        if (renderDirty) requestRender();
+        if (renderDirty || controls.autoRotate) {
+          requestRender();
+        }
       });
     };
 
+    const handleControlStart = () => {
+      if (threeRef.current) {
+        threeRef.current.camTween = null;
+      }
+    };
+
     controls.addEventListener('change', requestRender);
+    controls.addEventListener('start', handleControlStart);
 
     threeRef.current = {
       scene,
@@ -235,49 +351,58 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       renderer,
       controls,
       instancedMesh: null,
-      gridHelper,
+      gridHelper: null,
+      baseGridHelper: null,
       ghostMesh,
+      boxAnchorMesh,
+      boxPreviewMesh,
+      symPlaneX,
+      symPlaneY,
+      symPlaneZ,
       raycaster,
       mouse,
       plane: groundHitPlane,
       isSoftwareGl,
-      frameId: animFrameId,
+      camTween: null,
       requestRender
     };
 
-    // Auto-rotate tick loop
-    let tickId = 0;
-    const tick = () => {
-      if (autoRotate && threeRef.current) {
-        threeRef.current.controls.autoRotate = true;
-        threeRef.current.controls.autoRotateSpeed = 2.0;
-        threeRef.current.requestRender();
-      } else if (threeRef.current && threeRef.current.controls.autoRotate) {
-        threeRef.current.controls.autoRotate = false;
-      }
-      tickId = requestAnimationFrame(tick);
-    };
-    tickId = requestAnimationFrame(tick);
-
-    // Handle Window Resize
     const handleResize = () => {
       if (!container || !threeRef.current) return;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      camera.aspect = w / h;
+      const rw = Math.max(1, container.clientWidth);
+      const rh = Math.max(1, container.clientHeight);
+      camera.aspect = rw / rh;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(rw, rh);
       threeRef.current.requestRender();
     };
 
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
     window.addEventListener('resize', handleResize);
     requestRender();
 
     return () => {
       cancelAnimationFrame(animFrameId);
-      cancelAnimationFrame(tickId);
+      resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
+      controls.removeEventListener('change', requestRender);
+      controls.removeEventListener('start', handleControlStart);
       controls.dispose();
+      shadowGeo.dispose();
+      shadowMat.dispose();
+      planeGeo.dispose();
+      planeMat.dispose();
+      ghostGeo.dispose();
+      ghostMat.dispose();
+      boxAnchorGeo.dispose();
+      boxAnchorMat.dispose();
+      boxPreviewGeo.dispose();
+      boxPreviewMat.dispose();
+      symGeo.dispose();
+      (symPlaneX.material as THREE.Material).dispose();
+      (symPlaneY.material as THREE.Material).dispose();
+      (symPlaneZ.material as THREE.Material).dispose();
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
@@ -285,33 +410,84 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     };
   }, []);
 
-  // Sync autoRotate state with controls
+  // Sync autoRotate state
   useEffect(() => {
     if (threeRef.current) {
       threeRef.current.controls.autoRotate = autoRotate;
+      threeRef.current.controls.autoRotateSpeed = 1.8;
       threeRef.current.requestRender();
     }
   }, [autoRotate]);
 
-  // Sync showGrid state
+  // Sync Floor Grid, Elevated Slice Plane, and Symmetry Planes
   useEffect(() => {
-    if (threeRef.current?.gridHelper) {
-      threeRef.current.gridHelper.visible = showGrid;
-      threeRef.current.requestRender();
+    const state = threeRef.current;
+    if (!state) return;
+    const { scene, plane, requestRender } = state;
+
+    if (state.gridHelper) {
+      scene.remove(state.gridHelper);
+      state.gridHelper.geometry.dispose();
+      (state.gridHelper.material as THREE.Material).dispose();
+      state.gridHelper = null;
     }
-  }, [showGrid]);
+    if (state.baseGridHelper) {
+      scene.remove(state.baseGridHelper);
+      state.baseGridHelper.geometry.dispose();
+      (state.baseGridHelper.material as THREE.Material).dispose();
+      state.baseGridHelper = null;
+    }
 
-  // Update Voxel InstancedMesh whenever voxels change
+    const activeGrid = new THREE.GridHelper(
+      gridSize,
+      gridSize,
+      sliceY > 0 ? 0x818cf8 : 0x38bdf8,
+      sliceY > 0 ? 0x312e81 : 0x1e293b
+    );
+    activeGrid.position.y = sliceY + 0.005;
+    activeGrid.visible = showGrid;
+    scene.add(activeGrid);
+    state.gridHelper = activeGrid;
+
+    if (sliceY > 0 && showGrid) {
+      const refGrid = new THREE.GridHelper(gridSize, gridSize, 0x334155, 0x0f172a);
+      refGrid.position.y = 0.002;
+      (refGrid.material as THREE.Material).transparent = true;
+      (refGrid.material as THREE.Material).opacity = 0.35;
+      scene.add(refGrid);
+      state.baseGridHelper = refGrid;
+    }
+
+    plane.position.y = sliceY;
+
+    // Update symmetry guide planes
+    const half = gridSize / 2;
+    state.symPlaneX.visible = Boolean(toolSettings.voxelSymmetryX);
+    state.symPlaneX.position.set(0, half, 0);
+    state.symPlaneX.scale.set(gridSize / 32, gridSize / 32, 1);
+
+    state.symPlaneY.visible = Boolean(toolSettings.voxelSymmetryY);
+    state.symPlaneY.position.set(0, half, 0);
+    state.symPlaneY.scale.set(gridSize / 32, gridSize / 32, 1);
+
+    state.symPlaneZ.visible = Boolean(toolSettings.voxelSymmetryZ);
+    state.symPlaneZ.position.set(0, half, 0);
+    state.symPlaneZ.scale.set(gridSize / 32, gridSize / 32, 1);
+
+    requestRender();
+  }, [gridSize, showGrid, sliceY, toolSettings.voxelSymmetryX, toolSettings.voxelSymmetryY, toolSettings.voxelSymmetryZ]);
+
+  // Sync Voxels InstancedMesh
   useEffect(() => {
-    if (!threeRef.current) return;
-    const { scene, requestRender } = threeRef.current;
+    const state = threeRef.current;
+    if (!state) return;
+    const { scene, requestRender } = state;
 
-    // Remove existing instanced mesh
-    if (threeRef.current.instancedMesh) {
-      scene.remove(threeRef.current.instancedMesh);
-      threeRef.current.instancedMesh.geometry.dispose();
-      (threeRef.current.instancedMesh.material as THREE.Material).dispose();
-      threeRef.current.instancedMesh = null;
+    if (state.instancedMesh) {
+      scene.remove(state.instancedMesh);
+      state.instancedMesh.geometry.dispose();
+      (state.instancedMesh.material as THREE.Material).dispose();
+      state.instancedMesh = null;
     }
 
     if (voxels.length === 0) {
@@ -321,36 +497,54 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
 
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const mat = new THREE.MeshStandardMaterial({
-      roughness: 0.35,
-      metalness: 0.1
+      roughness: 0.38,
+      metalness: 0.08
     });
 
     const mesh = new THREE.InstancedMesh(geo, mat, voxels.length);
-    mesh.castShadow = !threeRef.current.isSoftwareGl;
-    mesh.receiveShadow = !threeRef.current.isSoftwareGl;
+    mesh.castShadow = !state.isSoftwareGl;
+    mesh.receiveShadow = !state.isSoftwareGl;
 
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
-
-    // Center offset so the model is centered around (0, y, 0)
     const halfGrid = gridSize / 2;
-
-    voxels.forEach((v, index) => {
-      matrix.setPosition(v.x - halfGrid + 0.5, v.y + 0.5, v.z - halfGrid + 0.5);
-      mesh.setMatrixAt(index, matrix);
-      color.set(v.color);
-      mesh.setColorAt(index, color);
-    });
+    for (let i = 0; i < voxels.length; i++) {
+      const v = voxels[i];
+      _mat4.makeTranslation(v.x - halfGrid + 0.5, v.y + 0.5, v.z - halfGrid + 0.5);
+      mesh.setMatrixAt(i, _mat4);
+      _color.set(v.color);
+      mesh.setColorAt(i, _color);
+    }
 
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
 
     scene.add(mesh);
-    threeRef.current.instancedMesh = mesh;
+    state.instancedMesh = mesh;
     requestRender();
   }, [voxels, gridSize]);
 
-  // Interactive Raycasting Handlers (Hover & Click)
+  // Sync Box Corner Anchor Visual
+  useEffect(() => {
+    const state = threeRef.current;
+    if (!state) return;
+    const halfGrid = gridSize / 2;
+    if (boxStart && activeVoxelTool === 'box') {
+      state.boxAnchorMesh.position.set(
+        boxStart.x - halfGrid + 0.5,
+        boxStart.y + 0.5,
+        boxStart.z - halfGrid + 0.5
+      );
+      const isEraseBox = toolSettings.voxelBoxAction === 'erase';
+      (state.boxAnchorMesh.material as THREE.MeshStandardMaterial).color.set(isEraseBox ? 0xf43f5e : 0x38bdf8);
+      state.boxAnchorMesh.visible = true;
+    } else {
+      state.boxAnchorMesh.visible = false;
+      state.boxPreviewMesh.visible = false;
+    }
+    state.requestRender();
+  }, [boxStart, activeVoxelTool, gridSize, toolSettings.voxelBoxAction]);
+
+  // Raycast helper
   const getPointerIntersection = useCallback((clientX: number, clientY: number) => {
     if (!threeRef.current || !mountRef.current) return null;
     const rect = mountRef.current.getBoundingClientRect();
@@ -361,7 +555,6 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
 
     raycaster.setFromCamera(mouse, camera);
 
-    // Test intersections with existing voxels first
     if (instancedMesh) {
       const hits = raycaster.intersectObject(instancedMesh);
       if (hits.length > 0 && hits[0].instanceId !== undefined) {
@@ -373,7 +566,6 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       }
     }
 
-    // Otherwise test intersection with ground plane
     const planeHits = raycaster.intersectObject(plane);
     if (planeHits.length > 0) {
       return {
@@ -386,102 +578,218 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     return null;
   }, []);
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!threeRef.current) return;
-    const { ghostMesh, requestRender } = threeRef.current;
-    if (!ghostMesh) return;
+  // Resolve voxel target coordinates for a raycast hit + tool
+  const resolveTargetCoord = useCallback(
+    (inter: NonNullable<ReturnType<typeof getPointerIntersection>>, tool: VoxelToolType): { x: number; y: number; z: number; voxelColor?: string } | null => {
+      const gSize = gridSizeRef.current;
+      const halfGrid = gSize / 2;
+      const curSliceY = Math.min(gSize - 1, Math.max(0, toolSettingsRef.current.voxelSliceY ?? 0));
 
-    const inter = getPointerIntersection(e.clientX, e.clientY);
-    const halfGrid = gridSize / 2;
+      if (inter.type === 'voxel') {
+        const targetVoxel = voxelsRef.current[inter.instanceId];
+        if (!targetVoxel) return null;
 
-    if (!inter) {
-      ghostMesh.visible = false;
-      requestRender();
-      return;
-    }
+        const isBoxErase = tool === 'box' && toolSettingsRef.current.voxelBoxAction === 'erase';
+        if (tool === 'erase' || tool === 'paint' || tool === 'picker' || isBoxErase) {
+          return { x: targetVoxel.x, y: targetVoxel.y, z: targetVoxel.z, voxelColor: targetVoxel.color };
+        }
 
-    const tool = activeToolRef.current;
-    if (tool === 'camera') {
-      ghostMesh.visible = false;
-      requestRender();
-      return;
-    }
-
-    if (inter.type === 'voxel') {
-      const targetVoxel = voxelsRef.current[inter.instanceId];
-      if (!targetVoxel) {
-        ghostMesh.visible = false;
-        requestRender();
-        return;
+        // Add or Box-Fill: step along hit face normal
+        const normal = inter.hit.face?.normal || _vec3A.set(0, 1, 0);
+        const nx = targetVoxel.x + Math.round(normal.x);
+        const ny = targetVoxel.y + Math.round(normal.y);
+        const nz = targetVoxel.z + Math.round(normal.z);
+        if (nx >= 0 && nx < gSize && ny >= 0 && ny < gSize && nz >= 0 && nz < gSize) {
+          return { x: nx, y: ny, z: nz };
+        }
+        return null;
       }
 
-      if (tool === 'erase' || tool === 'paint' || tool === 'picker') {
-        // Highlight existing voxel
-        ghostMesh.position.set(
-          targetVoxel.x - halfGrid + 0.5,
-          targetVoxel.y + 0.5,
-          targetVoxel.z - halfGrid + 0.5
-        );
-        (ghostMesh.material as THREE.MeshStandardMaterial).color.set(
-          tool === 'erase' ? 0xef4444 : tool === 'paint' ? activeColorRef.current : 0xfacc15
-        );
-        ghostMesh.visible = true;
-      } else if (tool === 'add') {
-        // Position on adjacent face based on hit normal
-        const normal = inter.hit.face?.normal || new THREE.Vector3(0, 1, 0);
-        const newX = targetVoxel.x + Math.round(normal.x);
-        const newY = targetVoxel.y + Math.round(normal.y);
-        const newZ = targetVoxel.z + Math.round(normal.z);
-
-        if (newX >= 0 && newX < gridSize && newY >= 0 && newY < gridSize && newZ >= 0 && newZ < gridSize) {
-          ghostMesh.position.set(
-            newX - halfGrid + 0.5,
-            newY + 0.5,
-            newZ - halfGrid + 0.5
-          );
-          (ghostMesh.material as THREE.MeshStandardMaterial).color.set(activeColorRef.current);
-          ghostMesh.visible = true;
-        } else {
-          ghostMesh.visible = false;
+      if (inter.type === 'plane' && (tool === 'add' || (tool === 'box' && toolSettingsRef.current.voxelBoxAction !== 'erase'))) {
+        const gx = Math.floor(inter.point.x + halfGrid);
+        const gz = Math.floor(inter.point.z + halfGrid);
+        if (gx >= 0 && gx < gSize && gz >= 0 && gz < gSize) {
+          return { x: gx, y: curSliceY, z: gz };
         }
       }
-    } else if (inter.type === 'plane' && tool === 'add') {
-      // Place voxel on ground
-      const gx = Math.floor(inter.point.x + halfGrid);
-      const gz = Math.floor(inter.point.z + halfGrid);
-      if (gx >= 0 && gx < gridSize && gz >= 0 && gz < gridSize) {
-        ghostMesh.position.set(
-          gx - halfGrid + 0.5,
-          0.5,
-          gz - halfGrid + 0.5
-        );
-        (ghostMesh.material as THREE.MeshStandardMaterial).color.set(activeColorRef.current);
-        ghostMesh.visible = true;
-      } else {
-        ghostMesh.visible = false;
-      }
-    } else {
+
+      return null;
+    },
+    []
+  );
+
+  // Hover Ghost & Box Preview
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!threeRef.current) return;
+    if (e.pointerType === 'touch' && activePointersRef.current.size > 1) return;
+
+    const { ghostMesh, boxPreviewMesh, requestRender } = threeRef.current;
+    const tool = activeToolRef.current;
+
+    if (tool === 'camera') {
       ghostMesh.visible = false;
+      boxPreviewMesh.visible = false;
+      requestRender();
+      return;
     }
 
+    const inter = getPointerIntersection(e.clientX, e.clientY);
+    if (!inter) {
+      ghostMesh.visible = false;
+      boxPreviewMesh.visible = false;
+      requestRender();
+      return;
+    }
+
+    const coord = resolveTargetCoord(inter, tool);
+    if (!coord) {
+      ghostMesh.visible = false;
+      boxPreviewMesh.visible = false;
+      requestRender();
+      return;
+    }
+
+    const gSize = gridSizeRef.current;
+    const halfGrid = gSize / 2;
+    const brushSize =
+      tool === 'add' || tool === 'erase' || (tool === 'paint' && (toolSettingsRef.current.voxelPaintScope ?? 'single') === 'single')
+        ? Math.max(1, Math.min(3, toolSettingsRef.current.voxelBrushSize ?? 1))
+        : 1;
+
+    if (tool === 'box' && boxStartRef.current) {
+      const start = boxStartRef.current;
+      const minX = Math.min(start.x, coord.x);
+      const maxX = Math.max(start.x, coord.x);
+      const minY = Math.min(start.y, coord.y);
+      const maxY = Math.max(start.y, coord.y);
+      const minZ = Math.min(start.z, coord.z);
+      const maxZ = Math.max(start.z, coord.z);
+
+      const sx = maxX - minX + 1;
+      const sy = maxY - minY + 1;
+      const sz = maxZ - minZ + 1;
+
+      boxPreviewMesh.scale.set(sx + 0.04, sy + 0.04, sz + 0.04);
+      boxPreviewMesh.position.set(
+        minX + sx / 2 - halfGrid,
+        minY + sy / 2,
+        minZ + sz / 2 - halfGrid
+      );
+      const isEraseBox = toolSettingsRef.current.voxelBoxAction === 'erase';
+      (boxPreviewMesh.material as THREE.MeshStandardMaterial).color.set(
+        isEraseBox ? 0xf43f5e : activeColorRef.current
+      );
+      boxPreviewMesh.visible = true;
+      ghostMesh.visible = false;
+      requestRender();
+      return;
+    }
+
+    boxPreviewMesh.visible = false;
+    const visualScale = brushSize === 1 ? 1.03 : brushSize + 0.04;
+    const offsetEven = brushSize === 2 ? 0.5 : 0;
+    ghostMesh.scale.set(visualScale, visualScale, visualScale);
+    ghostMesh.position.set(
+      coord.x - halfGrid + 0.5 + offsetEven,
+      coord.y + 0.5 + offsetEven,
+      coord.z - halfGrid + 0.5 + offsetEven
+    );
+
+    const ghostColor =
+      tool === 'erase' || (tool === 'box' && toolSettingsRef.current.voxelBoxAction === 'erase')
+        ? 0xf43f5e
+        : tool === 'picker'
+        ? 0xfacc15
+        : activeColorRef.current;
+    (ghostMesh.material as THREE.MeshStandardMaterial).color.set(ghostColor);
+    ghostMesh.visible = true;
     requestRender();
   };
 
-  const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+  const activePointersRef = useRef<Set<number>>(new Set());
+  const pointerDownRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    // Only track on left mouse or single touch
-    if (e.button !== 0) return;
-    pointerDownPos.current = { x: e.clientX, y: e.clientY };
+    activePointersRef.current.add(e.pointerId);
+
+    // Cancel pending tap if multi-touch gesture starts (pinch/pan)
+    if (activePointersRef.current.size > 1) {
+      pointerDownRef.current = null;
+      if (threeRef.current?.ghostMesh) {
+        threeRef.current.ghostMesh.visible = false;
+        threeRef.current.requestRender();
+      }
+      return;
+    }
+
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    pointerDownRef.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      time: performance.now()
+    };
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent) => {
+    activePointersRef.current.delete(e.pointerId);
+    pointerDownRef.current = null;
+  };
+
+  // Expand a coordinate across enabled X/Y/Z symmetry mirrors
+  const expandSymmetryCoords = (x: number, y: number, z: number, gSize: number, settings: ToolSettings) => {
+    const xs = settings.voxelSymmetryX ? [x, gSize - 1 - x] : [x];
+    const ys = settings.voxelSymmetryY ? [y, gSize - 1 - y] : [y];
+    const zs = settings.voxelSymmetryZ ? [z, gSize - 1 - z] : [z];
+    const results: { x: number; y: number; z: number }[] = [];
+    const seen = new Set<string>();
+
+    for (const cx of xs) {
+      for (const cy of ys) {
+        for (const cz of zs) {
+          if (cx < 0 || cx >= gSize || cy < 0 || cy >= gSize || cz < 0 || cz >= gSize) continue;
+          const key = `${cx},${cy},${cz}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            results.push({ x: cx, y: cy, z: cz });
+          }
+        }
+      }
+    }
+    return results;
+  };
+
+  // Expand a voxel brush cluster (size 1, 2, or 3)
+  const expandBrushCluster = (cx: number, cy: number, cz: number, brushSize: number, gSize: number) => {
+    if (brushSize <= 1) return [{ x: cx, y: cy, z: cz }];
+    const offsets = brushSize === 2 ? [0, 1] : [-1, 0, 1];
+    const coords: { x: number; y: number; z: number }[] = [];
+    for (const dx of offsets) {
+      for (const dy of offsets) {
+        for (const dz of offsets) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          const nz = cz + dz;
+          if (nx >= 0 && nx < gSize && ny >= 0 && ny < gSize && nz >= 0 && nz < gSize) {
+            coords.push({ x: nx, y: ny, z: nz });
+          }
+        }
+      }
+    }
+    return coords;
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (!pointerDownPos.current) return;
-    const dist = Math.hypot(e.clientX - pointerDownPos.current.x, e.clientY - pointerDownPos.current.y);
-    pointerDownPos.current = null;
+    activePointersRef.current.delete(e.pointerId);
+    const down = pointerDownRef.current;
+    pointerDownRef.current = null;
 
-    // If user dragged more than 6px, treat as OrbitControls camera navigation, not a voxel edit
-    if (dist > 6) return;
+    if (!down || down.id !== e.pointerId) return;
+    const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    const elapsed = performance.now() - down.time;
+
+    // Treat drags (> 10px) or long-holds as camera orbit gestures, never accidental voxel edits
+    if (dist > 10 || elapsed > 500) return;
 
     const tool = activeToolRef.current;
     if (tool === 'camera') return;
@@ -489,82 +797,177 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     const inter = getPointerIntersection(e.clientX, e.clientY);
     if (!inter) return;
 
-    const currentVoxels = [...voxelsRef.current];
-    const halfGrid = gridSize / 2;
-    const symmetry = toolSettingsRef.current;
+    const coord = resolveTargetCoord(inter, tool);
+    if (!coord) return;
 
-    const addVoxelWithSymmetry = (x: number, y: number, z: number, color: string) => {
-      const coords = [{ x, y, z }];
-      if (symmetry.voxelSymmetryX) {
-        coords.push({ x: gridSize - 1 - x, y, z });
-      }
-      if (symmetry.voxelSymmetryZ) {
-        coords.push({ x, y, z: gridSize - 1 - z });
-      }
-      if (symmetry.voxelSymmetryX && symmetry.voxelSymmetryZ) {
-        coords.push({ x: gridSize - 1 - x, y, z: gridSize - 1 - z });
-      }
+    const gSize = gridSizeRef.current;
+    const settings = toolSettingsRef.current;
+    const voxelMap = new Map<string, Voxel>();
+    for (const v of voxelsRef.current) {
+      voxelMap.set(`${v.x},${v.y},${v.z}`, v);
+    }
 
-      for (const c of coords) {
-        const existIdx = currentVoxels.findIndex(v => v.x === c.x && v.y === c.y && v.z === c.z);
-        if (existIdx >= 0) {
-          currentVoxels[existIdx] = { ...c, color };
-        } else {
-          currentVoxels.push({ ...c, color });
+    if (tool === 'picker') {
+      if (coord.voxelColor) {
+        onColorPick(coord.voxelColor);
+        if (settings.voxelPickerAutoSwitch !== false) {
+          onSelectVoxelTool('add');
         }
       }
-    };
+      return;
+    }
 
-    if (inter.type === 'voxel') {
-      const targetVoxel = currentVoxels[inter.instanceId];
-      if (!targetVoxel) return;
+    if (tool === 'box') {
+      if (!boxStartRef.current) {
+        setBoxStart({ x: coord.x, y: coord.y, z: coord.z });
+        return;
+      }
 
-      if (tool === 'picker') {
-        onColorPick(targetVoxel.color);
-      } else if (tool === 'erase') {
-        // Erase voxel (with symmetry)
-        const toRemove = new Set<string>();
-        toRemove.add(`${targetVoxel.x},${targetVoxel.y},${targetVoxel.z}`);
-        if (symmetry.voxelSymmetryX) toRemove.add(`${gridSize - 1 - targetVoxel.x},${targetVoxel.y},${targetVoxel.z}`);
-        if (symmetry.voxelSymmetryZ) toRemove.add(`${targetVoxel.x},${targetVoxel.y},${gridSize - 1 - targetVoxel.z}`);
+      const start = boxStartRef.current;
+      const minX = Math.min(start.x, coord.x);
+      const maxX = Math.max(start.x, coord.x);
+      const minY = Math.min(start.y, coord.y);
+      const maxY = Math.max(start.y, coord.y);
+      const minZ = Math.min(start.z, coord.z);
+      const maxZ = Math.max(start.z, coord.z);
+      const hollow = Boolean(settings.voxelBoxHollow);
+      const isEraseBox = settings.voxelBoxAction === 'erase';
 
-        const remaining = currentVoxels.filter(v => !toRemove.has(`${v.x},${v.y},${v.z}`));
-        onUpdateVoxels(remaining);
-      } else if (tool === 'paint') {
-        // Paint voxel
-        addVoxelWithSymmetry(targetVoxel.x, targetVoxel.y, targetVoxel.z, activeColorRef.current);
-        onUpdateVoxels(currentVoxels);
-      } else if (tool === 'add') {
-        const normal = inter.hit.face?.normal || new THREE.Vector3(0, 1, 0);
-        const newX = targetVoxel.x + Math.round(normal.x);
-        const newY = targetVoxel.y + Math.round(normal.y);
-        const newZ = targetVoxel.z + Math.round(normal.z);
-
-        if (newX >= 0 && newX < gridSize && newY >= 0 && newY < gridSize && newZ >= 0 && newZ < gridSize) {
-          addVoxelWithSymmetry(newX, newY, newZ, activeColorRef.current);
-          onUpdateVoxels(currentVoxels);
+      for (let bx = minX; bx <= maxX; bx++) {
+        for (let by = minY; by <= maxY; by++) {
+          for (let bz = minZ; bz <= maxZ; bz++) {
+            if (hollow && bx > minX && bx < maxX && by > minY && by < maxY && bz > minZ && bz < maxZ) {
+              continue;
+            }
+            const symCoords = expandSymmetryCoords(bx, by, bz, gSize, settings);
+            for (const sc of symCoords) {
+              const key = `${sc.x},${sc.y},${sc.z}`;
+              if (isEraseBox) {
+                voxelMap.delete(key);
+              } else {
+                voxelMap.set(key, { x: sc.x, y: sc.y, z: sc.z, color: activeColorRef.current });
+              }
+            }
+          }
         }
       }
-    } else if (inter.type === 'plane' && tool === 'add') {
-      const gx = Math.floor(inter.point.x + halfGrid);
-      const gz = Math.floor(inter.point.z + halfGrid);
-      if (gx >= 0 && gx < gridSize && gz >= 0 && gz < gridSize) {
-        addVoxelWithSymmetry(gx, 0, gz, activeColorRef.current);
-        onUpdateVoxels(currentVoxels);
+
+      setBoxStart(null);
+      onUpdateVoxels(Array.from(voxelMap.values()));
+      return;
+    }
+
+    const brushSize = Math.max(1, Math.min(3, settings.voxelBrushSize ?? 1));
+
+    if (tool === 'add') {
+      const cluster = expandBrushCluster(coord.x, coord.y, coord.z, brushSize, gSize);
+      for (const c of cluster) {
+        const symCoords = expandSymmetryCoords(c.x, c.y, c.z, gSize, settings);
+        for (const sc of symCoords) {
+          voxelMap.set(`${sc.x},${sc.y},${sc.z}`, {
+            x: sc.x,
+            y: sc.y,
+            z: sc.z,
+            color: activeColorRef.current
+          });
+        }
       }
+      onUpdateVoxels(Array.from(voxelMap.values()));
+      return;
+    }
+
+    if (tool === 'erase') {
+      const cluster = expandBrushCluster(coord.x, coord.y, coord.z, brushSize, gSize);
+      for (const c of cluster) {
+        const symCoords = expandSymmetryCoords(c.x, c.y, c.z, gSize, settings);
+        for (const sc of symCoords) {
+          voxelMap.delete(`${sc.x},${sc.y},${sc.z}`);
+        }
+      }
+      onUpdateVoxels(Array.from(voxelMap.values()));
+      return;
+    }
+
+    if (tool === 'paint') {
+      const paintScope = settings.voxelPaintScope ?? 'single';
+      const targetColor = coord.voxelColor?.toLowerCase();
+      if (!targetColor) return;
+
+      if (paintScope === 'color') {
+        const nextColor = activeColorRef.current;
+        const updated = voxelsRef.current.map(v =>
+          v.color.toLowerCase() === targetColor ? { ...v, color: nextColor } : v
+        );
+        onUpdateVoxels(updated);
+        return;
+      }
+
+      if (paintScope === 'connected') {
+        const queue: { x: number; y: number; z: number }[] = [{ x: coord.x, y: coord.y, z: coord.z }];
+        const visited = new Set<string>([`${coord.x},${coord.y},${coord.z}`]);
+        const neighbors = [
+          [1, 0, 0],
+          [-1, 0, 0],
+          [0, 1, 0],
+          [0, -1, 0],
+          [0, 0, 1],
+          [0, 0, -1]
+        ];
+
+        while (queue.length > 0) {
+          const curr = queue.shift()!;
+          const symCoords = expandSymmetryCoords(curr.x, curr.y, curr.z, gSize, settings);
+          for (const sc of symCoords) {
+            const symKey = `${sc.x},${sc.y},${sc.z}`;
+            if (voxelMap.has(symKey)) {
+              voxelMap.set(symKey, { ...sc, color: activeColorRef.current });
+            }
+          }
+
+          for (const [dx, dy, dz] of neighbors) {
+            const nx = curr.x + dx;
+            const ny = curr.y + dy;
+            const nz = curr.z + dz;
+            const nKey = `${nx},${ny},${nz}`;
+            if (!visited.has(nKey)) {
+              const neighbor = voxelMap.get(nKey);
+              if (neighbor && neighbor.color.toLowerCase() === targetColor) {
+                visited.add(nKey);
+                queue.push({ x: nx, y: ny, z: nz });
+              }
+            }
+          }
+        }
+        onUpdateVoxels(Array.from(voxelMap.values()));
+        return;
+      }
+
+      // Default: single or brush-sized surface paint on existing voxels
+      const cluster = expandBrushCluster(coord.x, coord.y, coord.z, brushSize, gSize);
+      for (const c of cluster) {
+        const symCoords = expandSymmetryCoords(c.x, c.y, c.z, gSize, settings);
+        for (const sc of symCoords) {
+          const key = `${sc.x},${sc.y},${sc.z}`;
+          if (voxelMap.has(key)) {
+            voxelMap.set(key, { x: sc.x, y: sc.y, z: sc.z, color: activeColorRef.current });
+          }
+        }
+      }
+      onUpdateVoxels(Array.from(voxelMap.values()));
     }
   };
 
-  // 3D Camera Navigator programmatic controls
+  // Programmatic Camera Controls (with smooth exponential damping on presets/reset)
   const handleRotateCamera = useCallback((deltaAzimuth: number, deltaPolar: number) => {
     if (!threeRef.current) return;
+    threeRef.current.camTween = null;
     const { camera, controls, requestRender } = threeRef.current;
-    const offset = new THREE.Vector3().copy(camera.position).sub(controls.target);
-    const spherical = new THREE.Spherical().setFromVector3(offset);
+    _vec3A.copy(camera.position).sub(controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(_vec3A);
     spherical.theta += deltaAzimuth;
     spherical.phi = Math.max(0.05, Math.min(Math.PI / 2 + 0.1, spherical.phi + deltaPolar));
-    offset.setFromSpherical(spherical);
-    camera.position.copy(controls.target).add(offset);
+    _vec3A.setFromSpherical(spherical);
+    camera.position.copy(controls.target).add(_vec3A);
     camera.lookAt(controls.target);
     controls.update();
     requestRender();
@@ -572,105 +975,81 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
 
   const handlePanCamera = useCallback((deltaX: number, deltaY: number) => {
     if (!threeRef.current) return;
+    threeRef.current.camTween = null;
     const { camera, controls, requestRender } = threeRef.current;
-    const right = new THREE.Vector3();
-    const up = new THREE.Vector3();
-    camera.matrix.extractBasis(right, up, new THREE.Vector3());
-    controls.target.addScaledVector(right, deltaX);
-    camera.position.addScaledVector(right, deltaX);
-    controls.target.addScaledVector(up, deltaY);
-    camera.position.addScaledVector(up, deltaY);
+    camera.matrix.extractBasis(_vec3A, _vec3B, new THREE.Vector3());
+    controls.target.addScaledVector(_vec3A, deltaX);
+    camera.position.addScaledVector(_vec3A, deltaX);
+    controls.target.addScaledVector(_vec3B, deltaY);
+    camera.position.addScaledVector(_vec3B, deltaY);
     controls.update();
     requestRender();
   }, []);
 
   const handleZoomCamera = useCallback((delta: number) => {
     if (!threeRef.current) return;
+    threeRef.current.camTween = null;
     const { camera, controls, requestRender } = threeRef.current;
-    const dir = new THREE.Vector3().subVectors(camera.position, controls.target);
-    const dist = dir.length();
+    _vec3A.subVectors(camera.position, controls.target);
+    const dist = _vec3A.length();
     const newDist = Math.max(controls.minDistance, Math.min(controls.maxDistance, dist - delta));
-    dir.normalize().multiplyScalar(newDist);
-    camera.position.copy(controls.target).add(dir);
+    _vec3A.normalize().multiplyScalar(newDist);
+    camera.position.copy(controls.target).add(_vec3A);
     controls.update();
     requestRender();
   }, []);
 
   const handleResetCamera = useCallback(() => {
     if (!threeRef.current) return;
-    const { camera, controls, requestRender } = threeRef.current;
-    controls.target.set(0, 4, 0);
-    camera.position.set(22, 18, 26);
-    controls.update();
-    requestRender();
+    threeRef.current.camTween = {
+      target: new THREE.Vector3(0, 4, 0),
+      pos: new THREE.Vector3(22, 18, 26)
+    };
+    threeRef.current.requestRender();
   }, []);
 
   const handleSetViewPreset = useCallback((preset: ViewPreset) => {
     if (!threeRef.current) return;
-    const { camera, controls, requestRender } = threeRef.current;
-    const target = controls.target;
+    const target = threeRef.current.controls.target.clone();
     const dist = 32;
+    const pos = new THREE.Vector3();
+
     switch (preset) {
       case 'iso':
-        camera.position.set(target.x + 22, target.y + 18, target.z + 26);
+        pos.set(target.x + 22, target.y + 18, target.z + 26);
         break;
       case 'front':
-        camera.position.set(target.x, target.y + 2, target.z + dist);
+        pos.set(target.x, target.y + 2, target.z + dist);
         break;
-      case 'side':
-        camera.position.set(target.x + dist, target.y + 2, target.z);
+      case 'back':
+        pos.set(target.x, target.y + 2, target.z - dist);
+        break;
+      case 'right':
+        pos.set(target.x + dist, target.y + 2, target.z);
+        break;
+      case 'left':
+        pos.set(target.x - dist, target.y + 2, target.z);
         break;
       case 'top':
-        camera.position.set(target.x, target.y + dist, target.z + 0.001);
+        pos.set(target.x, target.y + dist, target.z + 0.01);
         break;
     }
-    camera.lookAt(target);
-    controls.update();
-    requestRender();
+
+    threeRef.current.camTween = { target, pos };
+    threeRef.current.requestRender();
   }, []);
 
-  // Mobile pinch-to-zoom & two-finger pan integration for 3D camera
-  useTouchGestures(mountRef, {
-    onGestureStart: () => {
-      // Abort active voxel placement when multi-touch starts
-      pointerDownPos.current = null;
-      if (threeRef.current?.ghostMesh) {
-        threeRef.current.ghostMesh.visible = false;
-        threeRef.current.requestRender();
-      }
-    },
-    onPinchZoom: (ratio) => {
-      // Pinch out (ratio > 1) -> zoom in; pinch in (ratio < 1) -> zoom out
-      const zoomDelta = (ratio - 1) * 28;
-      handleZoomCamera(zoomDelta);
-    },
-    onTwoFingerPan: (dx, dy) => {
-      // 2-finger pan translations
-      handlePanCamera(-dx * 0.05, dy * 0.05);
-    }
-  });
-
-  // Quick 3D transformations
-  const handleRotate90 = () => {
-    const half = (gridSize - 1) / 2;
-    const rotated = voxels.map(v => {
-      // Rotate 90 degrees around Y axis
-      const rx = v.z;
-      const rz = gridSize - 1 - v.x;
-      return { ...v, x: rx, z: rz };
-    });
-    onUpdateVoxels(rotated);
-  };
-
-  const handleClear = () => {
-    if (confirm('Clear all voxels in 3D scene?')) {
-      onUpdateVoxels([]);
-    }
-  };
+  const activeSymLabel = [
+    toolSettings.voxelSymmetryX ? 'X' : null,
+    toolSettings.voxelSymmetryY ? 'Y' : null,
+    toolSettings.voxelSymmetryZ ? 'Z' : null
+  ]
+    .filter(Boolean)
+    .join('·');
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950 select-none">
-      {/* Three.js Isolated Canvas Mount */}
+      {/* Three.js Isolated WebGL Canvas Container */}
       <div
         ref={mountRef}
         className={`w-full h-full ${
@@ -679,16 +1058,33 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={() => {
           if (threeRef.current?.ghostMesh) {
             threeRef.current.ghostMesh.visible = false;
+            threeRef.current.boxPreviewMesh.visible = false;
             threeRef.current.requestRender();
           }
         }}
       />
 
-      {/* On-Screen Touch & Mobile 3D Camera Navigator Controls */}
+      {/* Quiet Unboxed Top-Left Telemetry (Zero pill boxes, zero viewport occlusion) */}
+      <div className="absolute top-3.5 left-4 z-10 pointer-events-none flex flex-col gap-0.5">
+        <div className="text-xs font-mono tabular-nums text-slate-300 flex items-center gap-2">
+          <span className="text-white font-semibold">{voxels.length} voxels</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-400">{gridSize}³</span>
+        </div>
+        {(sliceY > 0 || activeSymLabel || activeVoxelTool === 'camera') && (
+          <div className="text-[11px] font-mono tabular-nums text-sky-400 flex items-center gap-2">
+            {sliceY > 0 && <span>Floor Y:{sliceY}</span>}
+            {activeSymLabel && <span>Sym {activeSymLabel}</span>}
+            {activeVoxelTool === 'camera' && <span className="text-indigo-300">Orbit Lock</span>}
+          </div>
+        )}
+      </div>
+
+      {/* Compact Top-Right Camera Navigator */}
       <CameraNavigator3D
         onRotateCamera={handleRotateCamera}
         onPanCamera={handlePanCamera}
@@ -696,167 +1092,47 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
         onResetCamera={handleResetCamera}
         onSetViewPreset={handleSetViewPreset}
         isInspectMode={activeVoxelTool === 'camera'}
-        onToggleInspectMode={() => setActiveVoxelTool(prev => prev === 'camera' ? 'add' : 'camera')}
+        onToggleInspectMode={() => onSelectVoxelTool(activeVoxelTool === 'camera' ? 'add' : 'camera')}
+        autoRotate={autoRotate}
+        onToggleAutoRotate={() => onUpdateToolSettings({ voxelAutoRotate: !autoRotate })}
       />
 
-      {/* Top Floating Spec Badge */}
-      <div className="absolute top-4 left-4 z-10 pointer-events-none flex items-center gap-2">
-        <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl px-3 py-1.5 text-xs text-slate-300 font-mono flex items-center gap-2.5 backdrop-blur-md shadow-lg">
-          <Box className="w-4 h-4 text-sky-400" />
-          <span>Voxels: <strong className="text-white">{voxels.length}</strong></span>
-          <span className="text-slate-600">|</span>
-          <span>Grid: {gridSize}³</span>
-          <span className="text-slate-600">|</span>
-          <span className="text-emerald-400">PBR Studio</span>
-        </div>
-      </div>
-
-      {/* Extrude 2D Sprite to 3D Button (Top-Right Callout) */}
-      <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-        <button
-          onClick={onExtrude2D}
-          className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-sky-500/20 active:scale-95 transition-all"
+      {/* Box Tool Corner-2 Prompt */}
+      {activeVoxelTool === 'box' && boxStart && (
+        <div
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 bg-slate-900 border border-sky-500/50 rounded-2xl px-3.5 py-2 shadow-2xl text-xs"
+          onPointerDown={e => e.stopPropagation()}
         >
-          <Wand2 className="w-4 h-4" />
-          <span className="hidden sm:inline">Extrude 2D Sprite to 3D</span>
-          <span className="sm:hidden text-[10px]">Extrude</span>
-        </button>
-      </div>
-
-      {/* Three.js Skill Directive: Consolidated Ergonomic Bottom Dock (Zero Viewport Occlusion) */}
-      <div
-        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 transition-all duration-300 ease-out ${
-          dockCollapsed ? 'translate-y-[calc(100%-28px)]' : 'translate-y-0'
-        }`}
-        style={{ maxWidth: 'min(940px, 94vw)', width: '100%' }}
-      >
-        {/* Collapse / Expand Toggle Button */}
-        <div className="flex justify-center -mb-2">
+          <span className="font-mono tabular-nums text-sky-300">
+            Corner 1 ({boxStart.x}, {boxStart.y}, {boxStart.z}) · Tap 2nd corner
+          </span>
           <button
-            onClick={() => setDockCollapsed(!dockCollapsed)}
-            className="px-3 py-1 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 rounded-t-lg text-[11px] font-medium text-slate-400 hover:text-white flex items-center gap-1.5 shadow-md backdrop-blur-md"
+            onClick={() => setBoxStart(null)}
+            aria-label="Cancel Box Corner"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
           >
-            <Minimize2 className={`w-3.5 h-3.5 transition-transform ${dockCollapsed ? 'rotate-180' : ''}`} />
-            <span>{dockCollapsed ? '▴ Show 3D Tools' : '▾ Hide Controls'}</span>
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
+      )}
 
-        {/* Dock Body */}
-        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-2.5 shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-          {/* Voxel Tools */}
-          <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800/80">
-            <button
-              onClick={() => setActiveVoxelTool('add')}
-              title="Add Voxel"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeVoxelTool === 'add'
-                  ? 'bg-sky-500 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add</span>
-            </button>
-
-            <button
-              onClick={() => setActiveVoxelTool('erase')}
-              title="Erase / Carve Voxel"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeVoxelTool === 'erase'
-                  ? 'bg-red-500 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Erase</span>
-            </button>
-
-            <button
-              onClick={() => setActiveVoxelTool('paint')}
-              title="Paint Voxel"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeVoxelTool === 'paint'
-                  ? 'bg-emerald-500 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <Paintbrush className="w-4 h-4" />
-              <span>Paint</span>
-            </button>
-
-            <button
-              onClick={() => setActiveVoxelTool('picker')}
-              title="Eyedropper Voxel Color"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeVoxelTool === 'picker'
-                  ? 'bg-amber-500 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <Pipette className="w-4 h-4" />
-              <span>Picker</span>
-            </button>
-
-            <button
-              onClick={() => setActiveVoxelTool('camera')}
-              title="Camera Orbit / Pan Mode (Touch freely without modifying voxels)"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeVoxelTool === 'camera'
-                  ? 'bg-purple-500 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <Camera className="w-4 h-4" />
-              <span>Camera</span>
-            </button>
-          </div>
-
-          {/* Quick Actions */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleRotate90}
-              title="Rotate Model 90°"
-              className="p-2 rounded-xl text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/50 transition-colors"
-            >
-              <RotateCw className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={() => setAutoRotate(!autoRotate)}
-              title="Turntable Auto-Rotate"
-              className={`p-2 rounded-xl border transition-colors ${
-                autoRotate
-                  ? 'bg-sky-500/20 text-sky-400 border-sky-500/50'
-                  : 'text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 border-slate-700/50'
-              }`}
-            >
-              <Compass className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={() => setShowGrid(!showGrid)}
-              title="Toggle Floor Grid"
-              className={`p-2 rounded-xl border transition-colors ${
-                showGrid
-                  ? 'bg-sky-500/20 text-sky-400 border-sky-500/50'
-                  : 'text-slate-400 bg-slate-800/80 border-slate-700/50'
-              }`}
-            >
-              <Eye className="w-4 h-4" />
-            </button>
-
-            <div className="h-6 w-px bg-slate-800 mx-1" />
-
-            <button
-              onClick={handleClear}
-              title="Clear Scene"
-              className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-400 hover:text-rose-300 bg-rose-950/30 hover:bg-rose-950/60 border border-rose-900/40 transition-colors"
-            >
-              Clear
-            </button>
-          </div>
+      {/* Unobtrusive Empty-Scene Quick Start */}
+      {voxels.length === 0 && activeVoxelTool !== 'box' && (
+        <div
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-slate-900/95 border border-slate-800 rounded-2xl px-3 py-1.5 shadow-xl text-xs"
+          onPointerDown={e => e.stopPropagation()}
+        >
+          <span className="text-slate-300 whitespace-nowrap">Tap grid to place</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <button
+            onClick={onExtrude2D}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold active:scale-95 transition-all whitespace-nowrap"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            <span>Extrude 2D</span>
+          </button>
         </div>
-      </div>
+      )}
     </div>
   );
 };
