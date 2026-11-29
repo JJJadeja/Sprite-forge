@@ -283,22 +283,78 @@ export const GridMenuPopover: React.FC<GridMenuPopoverProps> = ({
             </div>
 
             {settings.onionSkin && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-slate-400">
-                  <span>Ghost Opacity</span>
-                  <span className="font-mono tabular-nums text-amber-400 font-semibold">
-                    {Math.round((settings.onionSkinOpacity ?? 0.5) * 100)}%
-                  </span>
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span className="text-rose-300">Backward Opacity</span>
+                    <span className="font-mono tabular-nums text-amber-400 font-semibold">
+                      {Math.round((settings.onionSkinBackwardOpacity ?? settings.onionSkinOpacity ?? 0.5) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={settings.onionSkinBackwardOpacity ?? settings.onionSkinOpacity ?? 0.5}
+                    onChange={e => onUpdateSettings({ onionSkinBackwardOpacity: parseFloat(e.target.value) })}
+                    className="w-full accent-rose-500 h-2 bg-slate-800 rounded-lg cursor-pointer"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>Back Frames</span>
+                    <div className="flex gap-1">
+                      {[0, 1, 2, 3, 4, 5].map(n => (
+                        <button
+                          key={n}
+                          onClick={() => onUpdateSettings({ onionSkinBackwardRange: n })}
+                          className={`px-1.5 py-0.5 rounded font-mono ${
+                            (settings.onionSkinBackwardRange ?? 1) === n
+                              ? 'bg-rose-500 text-white font-bold'
+                              : 'bg-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min="0.1"
-                  max="1"
-                  step="0.05"
-                  value={settings.onionSkinOpacity ?? 0.5}
-                  onChange={e => onUpdateSettings({ onionSkinOpacity: parseFloat(e.target.value) })}
-                  className="w-full accent-amber-500 h-2 bg-slate-800 rounded-lg cursor-pointer"
-                />
+
+                <div className="space-y-1 pt-1.5 border-t border-slate-800/70">
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span className="text-sky-300">Forward Opacity</span>
+                    <span className="font-mono tabular-nums text-sky-400 font-semibold">
+                      {Math.round((settings.onionSkinForwardOpacity ?? 0.3) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={settings.onionSkinForwardOpacity ?? 0.3}
+                    onChange={e => onUpdateSettings({ onionSkinForwardOpacity: parseFloat(e.target.value) })}
+                    className="w-full accent-sky-500 h-2 bg-slate-800 rounded-lg cursor-pointer"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>Forward Frames</span>
+                    <div className="flex gap-1">
+                      {[0, 1, 2, 3, 4, 5].map(n => (
+                        <button
+                          key={n}
+                          onClick={() => onUpdateSettings({ onionSkinForwardRange: n })}
+                          className={`px-1.5 py-0.5 rounded font-mono ${
+                            (settings.onionSkinForwardRange ?? 1) === n
+                              ? 'bg-sky-500 text-slate-950 font-bold'
+                              : 'bg-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>

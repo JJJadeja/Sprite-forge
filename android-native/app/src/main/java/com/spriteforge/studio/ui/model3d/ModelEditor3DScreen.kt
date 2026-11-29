@@ -1,0 +1,1689 @@
+package com.spriteforge.studio.ui.model3d
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterNone
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.LayersClear
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ThreeDRotation
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.spriteforge.studio.data.local.StudioPreferencesStore
+import com.spriteforge.studio.domain.model.CameraPreset
+import com.spriteforge.studio.domain.model.HueShiftRampGenerator
+import com.spriteforge.studio.domain.model.VoxelBlock
+import com.spriteforge.studio.domain.model.VoxelMaterialProperties
+import com.spriteforge.studio.domain.model.VoxelStampPreset
+import com.spriteforge.studio.domain.model.VoxelTemplates
+import com.spriteforge.studio.domain.model.materialFor
+import com.spriteforge.studio.ui.navigation.StudioModeBar
+import com.spriteforge.studio.ui.navigation.StudioRoutes
+import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModelEditor3DScreen(
+    onSwitchMode: (String) -> Unit,
+    vm: ModelEditor3DViewModel = viewModel()
+) {
+    val state by vm.uiState.collectAsState()
+    val prefs by StudioPreferencesStore.preferences.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val hitCache = remember { ViewportHitCache() }
+    var showLibrarySheet by remember { mutableStateOf(false) }
+    var showRenamePoseDialog by remember { mutableStateOf(false) }
+
+    val glbExporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("model/gltf-binary")
+    ) { uri ->
+        if (uri != null) vm.exportGlbToUri(uri)
+    }
+
+    val voxImporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.importVoxFromUri(uri)
+    }
+
+    val voxExporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) vm.exportVoxToUri(uri)
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        vm.clearMessage()
+    }
+
+    LaunchedEffect(state.autoRotate) {
+        while (state.autoRotate) {
+            delay(32)
+            vm.orbitBy(deltaYawDeg = 1.6f, deltaPitchDeg = 0f)
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    title = {
+                        Column(
+                            modifier = Modifier.clickable {
+                                vm.refreshSavedVoxelProjects()
+                                showLibrarySheet = true
+                            }
+                        ) {
+                            Text(state.projectName, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(
+                                text = "${state.voxels.size} voxels · ${state.gridSize}³ · ${state.activeTool.label}",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = vm::undoVoxelEdit, enabled = state.canUndo) {
+                            Icon(Icons.Default.Undo, contentDescription = "Undo Voxel Edit")
+                        }
+                        IconButton(
+                            onClick = {
+                                vm.refreshSavedVoxelProjects()
+                                showLibrarySheet = true
+                            }
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = "Models & Templates")
+                        }
+                        IconButton(onClick = vm::toggleDepthPreview) {
+                            Icon(
+                                imageVector = Icons.Default.Contrast,
+                                contentDescription = "Depth Preview",
+                                tint = if (state.depthPreview) Color.White else Color(0xFF64748B)
+                            )
+                        }
+                        IconButton(onClick = vm::toggleAutoRotate) {
+                            Icon(
+                                imageVector = if (state.autoRotate) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
+                                contentDescription = "Auto Rotate",
+                                tint = if (state.autoRotate) MaterialTheme.colorScheme.primary else Color(0xFF64748B)
+                            )
+                        }
+                        IconButton(
+                            onClick = { glbExporter.launch("voxel_sculpt.glb") },
+                            enabled = !state.isExportingGlb && state.voxels.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Archive,
+                                contentDescription = "Export GLB",
+                                tint = Color(0xFF38BDF8)
+                            )
+                        }
+                    }
+                )
+                StudioModeBar(
+                    activeRoute = StudioRoutes.MODEL_3D,
+                    onSelectMode = onSwitchMode
+                )
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Pinned Interactive 3D Viewport (~48% height) so PBR sliders never scroll it off-screen
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.48f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (state.depthPreview) Color(0xFF04060B) else Color(0xFF090D16))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(18.dp))
+                    .pointerInput(state.voxels, state.gridSize, state.activeTool, state.isolatedSliceY) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var movedDist = 0f
+                            var multiTouch = false
+                            var lastPos = down.position
+
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.count { it.pressed }
+                                if (pressed >= 2) {
+                                    multiTouch = true
+                                    val zoom = event.calculateZoom()
+                                    val pan = event.calculatePan()
+                                    if (zoom != 1f) vm.zoomBy(zoom)
+                                    vm.orbitBy(pan.x * 0.3f, -pan.y * 0.3f)
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                } else if (pressed == 1) {
+                                    val ch = event.changes.first()
+                                    val delta = ch.position - lastPos
+                                    lastPos = ch.position
+                                    movedDist += delta.getDistance()
+                                    if (!multiTouch && movedDist > 10f) {
+                                        vm.orbitBy(delta.x * 0.42f, -delta.y * 0.42f)
+                                        ch.consume()
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+
+                            if (!multiTouch && movedDist <= 12f) {
+                                val hitVoxel = hitCache.findTopFaceAt(down.position)
+                                if (hitVoxel != null) {
+                                    vm.onTapVoxelFace(
+                                        block = hitVoxel.block,
+                                        nx = hitVoxel.nx,
+                                        ny = hitVoxel.ny,
+                                        nz = hitVoxel.nz
+                                    )
+                                } else {
+                                    val floorHit = hitCache.findFloorCellAt(down.position)
+                                    if (floorHit != null) {
+                                        vm.onTapFloorCell(floorHit.first, floorHit.second)
+                                    }
+                                }
+                            }
+                        }
+                    }
+            ) {
+                VoxelPbrViewportCanvas(
+                    voxels = state.voxels,
+                    ghostVoxels = state.previousPoseVoxels,
+                    gridSize = state.gridSize,
+                    voxelMaterials = state.voxelMaterials,
+                    yawDeg = state.cameraYawDeg,
+                    pitchDeg = state.cameraPitchDeg,
+                    zoom = state.cameraZoom,
+                    depthPreview = state.depthPreview,
+                    showFloorGrid = state.showFloorGrid,
+                    symmetryX = state.symmetryX,
+                    symmetryZ = state.symmetryZ,
+                    isolatedSliceY = state.isolatedSliceY,
+                    pendingBoxAnchor = state.pendingBoxAnchor,
+                    hitCache = hitCache,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .align(if (prefs.leftHandedLayout) Alignment.TopEnd else Alignment.TopStart)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC0F172A))
+                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                            .clickable(onClick = vm::cycleToolMode)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        val toolIcon = when (state.activeTool) {
+                            VoxelToolMode.ORBIT -> Icons.Default.ThreeDRotation
+                            VoxelToolMode.ADD -> Icons.Default.AddBox
+                            VoxelToolMode.BOX -> Icons.Default.ViewInAr
+                            VoxelToolMode.FILL -> Icons.Default.FormatColorFill
+                            VoxelToolMode.PAINT -> Icons.Default.Brush
+                            VoxelToolMode.ERASE -> Icons.Default.LayersClear
+                            VoxelToolMode.PICK -> Icons.Default.Colorize
+                            VoxelToolMode.STAMP -> Icons.Default.Category
+                        }
+                        Icon(toolIcon, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(14.dp))
+                        Text(" ${state.activeTool.label}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
+
+                    val mirrorLabel = when {
+                        state.symmetryX && state.symmetryZ -> "Mir: XZ"
+                        state.symmetryX -> "Mir: X"
+                        state.symmetryZ -> "Mir: Z"
+                        else -> "Mir: Off"
+                    }
+                    val mirrorActive = state.symmetryX || state.symmetryZ
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (mirrorActive) Color(0xCC0369A1) else Color(0xCC0F172A))
+                            .border(1.dp, if (mirrorActive) Color(0xFF38BDF8) else Color(0xFF334155), RoundedCornerShape(8.dp))
+                            .clickable {
+                                when {
+                                    !state.symmetryX && !state.symmetryZ -> vm.toggleSymmetryX()
+                                    state.symmetryX && !state.symmetryZ -> vm.toggleSymmetryZ()
+                                    state.symmetryX && state.symmetryZ -> vm.toggleSymmetryX()
+                                    else -> vm.toggleSymmetryZ()
+                                }
+                            }
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Flip,
+                            contentDescription = "Cycle Mirror Symmetry",
+                            tint = if (mirrorActive) Color.White else Color(0xFF64748B),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(" $mirrorLabel", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
+
+                    state.pendingBoxAnchor?.let { anchor ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCCF59E0B))
+                                .clickable(onClick = vm::cancelPendingBox)
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel Box", tint = Color(0xFF020617), modifier = Modifier.size(12.dp))
+                            Text(
+                                text = " (${anchor.first},${anchor.second},${anchor.third})",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF020617)
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(if (prefs.leftHandedLayout) Alignment.TopStart else Alignment.TopEnd)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    state.isolatedSliceY?.let { sliceY ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCCF59E0B))
+                                .clickable(onClick = vm::clearSliceIsolation)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Y=$sliceY ×",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF020617)
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = vm::cycleCameraPreset) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(" ${state.cameraPreset.label}", fontSize = 11.sp)
+                    }
+                }
+
+                val slicePrefix = state.isolatedSliceY?.let { "Slice Y=$it · " } ?: ""
+                Text(
+                    text = slicePrefix + when {
+                        state.depthPreview -> "Depth Heatmap · Near→Far"
+                        state.activeTool == VoxelToolMode.ORBIT -> "Drag to orbit · Pinch to zoom · Tap voxel to inspect"
+                        state.activeTool == VoxelToolMode.STAMP -> "Tap floor or face to stamp ${state.activeStampPreset.label}"
+                        else -> "Tap voxel (${state.activeTool.label}) · Drag to orbit"
+                    },
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFF94A3B8),
+                    modifier = Modifier
+                        .align(if (prefs.leftHandedLayout) Alignment.BottomEnd else Alignment.BottomStart)
+                        .padding(10.dp)
+                )
+            }
+
+            // Compact 3D Pose Keyframe Timeline Strip + Procedural Rigs
+            Surface(
+                color = Color(0xFF0F172A),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+            ) {
+                val activeKf = state.keyframes.getOrNull(state.activeKeyframeIndex)
+                val activeDurationMs = activeKf?.durationMs ?: 180
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        IconButton(
+                            onClick = vm::toggleAnimationPlayback,
+                            enabled = state.keyframes.size > 1,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.isPlayingAnimation) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Play 3D Pose Loop",
+                                tint = if (state.keyframes.size > 1) Color(0xFF38BDF8) else Color(0xFF475569),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = "${state.animationFps}fps",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF1E293B))
+                                .clickable(onClick = vm::cycleAnimationFps)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                        IconButton(
+                            onClick = vm::togglePoseGhost,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FilterNone,
+                                contentDescription = "Pose Ghost Overlay",
+                                tint = if (state.showPoseGhost) Color(0xFF38BDF8) else Color(0xFF64748B),
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            itemsIndexed(state.keyframes) { idx, kf ->
+                                val selected = idx == state.activeKeyframeIndex
+                                Text(
+                                    text = kf.name.ifBlank { "P${idx + 1}" },
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color(0xFF020617) else Color(0xFFCBD5E1),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (selected) Color(0xFF38BDF8) else Color(0xFF1E293B))
+                                        .clickable {
+                                            if (selected) {
+                                                showRenamePoseDialog = true
+                                            } else {
+                                                vm.selectKeyframe(idx)
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { showRenamePoseDialog = true },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Rename Active Pose",
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = vm::duplicateKeyframe,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Duplicate Pose",
+                                tint = Color(0xFFCBD5E1),
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = vm::addBlankKeyframe,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "New Blank Pose",
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        if (state.keyframes.size > 1) {
+                            IconButton(
+                                onClick = { vm.deleteKeyframe() },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete Pose",
+                                    tint = Color(0xFFF87171),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        item {
+                            Text(
+                                text = "${activeDurationMs}ms",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFF59E0B),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val nextMs = when {
+                                            activeDurationMs < 120 -> 140
+                                            activeDurationMs < 170 -> 180
+                                            activeDurationMs < 230 -> 240
+                                            activeDurationMs < 310 -> 320
+                                            else -> 100
+                                        }
+                                        vm.setActiveKeyframeDuration(nextMs)
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                        item {
+                            Text(
+                                text = "Walk 4×",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFCBD5E1),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF111827))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+                                    .clickable(onClick = vm::generateWalkCycleRig)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        item {
+                            Text(
+                                text = "Idle 4×",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFCBD5E1),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF111827))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+                                    .clickable(onClick = vm::generateIdleBreathRig)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        item {
+                            Text(
+                                text = "Spin 4×",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFCBD5E1),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF111827))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+                                    .clickable(onClick = vm::generateTurntableRig)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        item {
+                            Text(
+                                text = "Bake Poses →",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF0369A1).copy(alpha = 0.25f))
+                                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                    .clickable { vm.sendSculptToBaker { onSwitchMode(StudioRoutes.BAKER_3D) } }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Tabbed Control Deck below the pinned viewport
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF0F172A))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ModelEditorTab.entries.forEach { tab ->
+                    val selected = state.activeTab == tab
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) Color(0xFF1E293B) else Color.Transparent)
+                            .clickable { vm.selectTab(tab) }
+                            .padding(vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color(0xFF38BDF8) else Color(0xFF94A3B8)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.52f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (state.activeTab) {
+                    ModelEditorTab.MATERIALS -> {
+                        MaterialSettingsPanel(
+                            selectedColorArgb = state.selectedMaterialColor,
+                            properties = state.selectedMaterialProperties,
+                            colorEntries = state.colorEntries,
+                            onSelectColor = vm::selectMaterialColor,
+                            onMetallicChange = { vm.setMetallic(metallic = it) },
+                            onRoughnessChange = { vm.setRoughness(roughness = it) },
+                            onEmissiveChange = { vm.setEmissive(emissive = it) },
+                            onNoiseChange = { vm.setSurfaceNoise(noise = it) },
+                            onApplyPreset = { preset -> vm.applyMaterialPreset(preset) },
+                            onResetColor = { vm.resetMaterialForColor() },
+                            onResetAll = vm::resetAllMaterials
+                        )
+                    }
+
+                    ModelEditorTab.TOOLS -> {
+                        Surface(
+                            color = Color(0xFF0F172A),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text("Voxel Sculpture Tools", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    reverseLayout = prefs.leftHandedLayout
+                                ) {
+                                    items(VoxelToolMode.entries) { tool ->
+                                        FilterChip(
+                                            selected = state.activeTool == tool,
+                                            onClick = { vm.selectTool(tool) },
+                                            label = { Text(tool.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+
+                                Text("3D Stamp Presets", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(VoxelStampPreset.entries) { preset ->
+                                        FilterChip(
+                                            selected = state.activeTool == VoxelToolMode.STAMP && state.activeStampPreset == preset,
+                                            onClick = { vm.selectStampPreset(preset) },
+                                            label = { Text(preset.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = state.stampRotationSteps > 0,
+                                        onClick = vm::cycleStampRotation,
+                                        label = { Text("Rot: ${state.stampRotationSteps * 90}°", fontSize = 11.sp) }
+                                    )
+                                    FilterChip(
+                                        selected = state.stampCarveMode,
+                                        onClick = vm::toggleStampCarveMode,
+                                        label = { Text("Carve CSG", fontSize = 11.sp) }
+                                    )
+                                }
+
+                                Text("Active Brush Color", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(state.palette) { c ->
+                                        val selected = c == state.activeColor
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(c))
+                                                .border(
+                                                    width = if (selected) 2.5.dp else 1.dp,
+                                                    color = if (selected) Color.White else Color(0xFF334155),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { vm.selectActiveColor(c) }
+                                        )
+                                    }
+                                }
+
+                                val voxelRamp = remember(state.activeColor) {
+                                    HueShiftRampGenerator.generateHueShiftedRamp(state.activeColor)
+                                }
+                                Text("Hue-Shifted Ramp", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    items(voxelRamp) { rc ->
+                                        val selected = rc == state.activeColor
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(rc))
+                                                .border(
+                                                    width = if (selected) 2.dp else 1.dp,
+                                                    color = if (selected) Color.White else Color(0xFF334155),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { vm.selectActiveColor(rc) }
+                                        )
+                                    }
+                                }
+
+                                Text("Mirror & Floor Grid", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = state.symmetryX,
+                                            onClick = vm::toggleSymmetryX,
+                                            label = { Text("Mirror X") }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = state.symmetryY,
+                                            onClick = vm::toggleSymmetryY,
+                                            label = { Text("Mirror Y") }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = state.symmetryZ,
+                                            onClick = vm::toggleSymmetryZ,
+                                            label = { Text("Mirror Z") }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = state.showFloorGrid,
+                                            onClick = vm::toggleFloorGrid,
+                                            leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                            label = { Text("Floor Grid") }
+                                        )
+                                    }
+                                }
+
+                                Text("Precision Y-Slice & Slice Clipboard", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = state.isolatedSliceY != null,
+                                            onClick = vm::toggleIsolateSlice,
+                                            label = {
+                                                Text(
+                                                    text = if (state.isolatedSliceY != null) "Slice Y=${state.isolatedSliceY}" else "Isolate Y",
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            enabled = (state.isolatedSliceY ?: 0) > 0,
+                                            onClick = { vm.stepSliceY(-1) },
+                                            label = { Text("Y -1", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            enabled = (state.isolatedSliceY ?: 0) < state.gridSize - 1,
+                                            onClick = { vm.stepSliceY(1) },
+                                            label = { Text("Y +1", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    if (state.isolatedSliceY != null) {
+                                        item {
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = vm::clearSliceIsolation,
+                                                label = { Text("All Y", fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = vm::copyActiveSlice,
+                                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                                            label = { Text("Copy Slice", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            enabled = state.sliceClipboardCount > 0,
+                                            onClick = vm::pasteClipboardToSlice,
+                                            label = {
+                                                Text(
+                                                    text = if (state.sliceClipboardCount > 0) "Paste (${state.sliceClipboardCount}v)" else "Paste Slice",
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+
+                                Text("3D Bulk Transforms", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item {
+                                        FilterChip(selected = false, onClick = vm::rotateModelY90, label = { Text("Rot Y 90°") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = vm::flipModelX, label = { Text("Flip X") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = vm::flipModelZ, label = { Text("Flip Z") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = { vm.nudgeModelY(1) }, label = { Text("Up +1") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = { vm.nudgeModelY(-1) }, label = { Text("Down -1") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = vm::dropModelToFloor, label = { Text("Floor Snap") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = vm::centerModelXZ, label = { Text("Center XZ") })
+                                    }
+                                    item {
+                                        FilterChip(selected = false, onClick = vm::hollowInteriorVoxels, label = { Text("Hollow") })
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = vm::loadSampleBot,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Sample Bot", fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = vm::clearScene,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Clear Scene", fontSize = 12.sp)
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { glbExporter.launch("voxel_sculpt.glb") },
+                                        enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Export .GLB", fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = { vm.sendSculptToBaker { onSwitchMode(StudioRoutes.BAKER_3D) } },
+                                        enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Bake Sprites", fontSize = 12.sp)
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { voxImporter.launch(arrayOf("*/*")) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Import .VOX", fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                            voxExporter.launch("${slug}.vox")
+                                        },
+                                        enabled = state.voxels.isNotEmpty(),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Export .VOX", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ModelEditorTab.CAMERA -> {
+                        Surface(
+                            color = Color(0xFF0F172A),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text("Camera & Diagnostics", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(CameraPreset.entries) { preset ->
+                                        FilterChip(
+                                            selected = state.cameraPreset == preset,
+                                            onClick = { vm.selectCameraPreset(preset) },
+                                            label = { Text(preset.label) }
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = state.depthPreview,
+                                        onClick = vm::toggleDepthPreview,
+                                        leadingIcon = { Icon(Icons.Default.Contrast, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                        label = { Text("Depth Heatmap") }
+                                    )
+                                    FilterChip(
+                                        selected = state.autoRotate,
+                                        onClick = vm::toggleAutoRotate,
+                                        leadingIcon = { Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                        label = { Text("Turntable") }
+                                    )
+                                }
+                                OutlinedButton(onClick = vm::resetCameraView) {
+                                    Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Text(" Reset View & Zoom", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRenamePoseDialog) {
+        val currentPose = state.keyframes.getOrNull(state.activeKeyframeIndex)
+        var poseName by remember(state.activeKeyframeIndex, currentPose?.name) {
+            mutableStateOf(currentPose?.name ?: "Pose ${state.activeKeyframeIndex + 1}")
+        }
+        AlertDialog(
+            onDismissRequest = { showRenamePoseDialog = false },
+            title = { Text("Rename Keyframe Pose", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = poseName,
+                    onValueChange = { poseName = it },
+                    singleLine = true,
+                    label = { Text("Pose Name") }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenamePoseDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.renameActiveKeyframe(poseName)
+                        showRenamePoseDialog = false
+                    }
+                ) {
+                    Text("Save")
+                }
+            }
+        )
+    }
+
+    if (showLibrarySheet) {
+        var saveName by remember { mutableStateOf("${state.projectName}_Copy") }
+        var searchQuery by remember { mutableStateOf("") }
+        var activeTagFilter by remember { mutableStateOf<String?>(null) }
+        val presetTags = remember { listOf("character", "prop", "tile", "fx", "ui") }
+        val filteredSaved = remember(state.savedProjects, searchQuery, activeTagFilter) {
+            val q = searchQuery.trim().lowercase()
+            state.savedProjects.filter { item ->
+                val matchesName = q.isEmpty() ||
+                    item.name.lowercase().contains(q) ||
+                    item.tags.any { it.contains(q) }
+                val matchesTag = activeTagFilter == null || activeTagFilter in item.tags
+                matchesName && matchesTag
+            }
+        }
+
+        ModalBottomSheet(onDismissRequest = { showLibrarySheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("3D Templates & Saved Models", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            showLibrarySheet = false
+                            voxImporter.launch(arrayOf("*/*"))
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text(" Import .VOX", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            showLibrarySheet = false
+                            voxExporter.launch("${slug}.vox")
+                        },
+                        enabled = state.voxels.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text(" Export .VOX", fontSize = 12.sp)
+                    }
+                }
+
+                Text("Starter Voxel Templates", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(VoxelTemplates.ALL, key = { it.id }) { tpl ->
+                        FilterChip(
+                            selected = state.projectName == tpl.name,
+                            onClick = {
+                                vm.loadTemplate(tpl)
+                                showLibrarySheet = false
+                            },
+                            label = { Text("${tpl.name} (${tpl.voxels.size}v)", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Active Model Tags (${state.projectName})", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(presetTags) { tag ->
+                        FilterChip(
+                            selected = tag in state.projectTags,
+                            onClick = { vm.toggleVoxelTag(tag) },
+                            label = { Text("#$tag", fontSize = 10.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = saveName,
+                        onValueChange = { saveName = it },
+                        label = { Text("Save Current As") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            vm.saveAsNewVoxelProject(saveName)
+                        }
+                    ) {
+                        Text("Save", fontSize = 12.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search saved 3D models or #tag...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = activeTagFilter == null,
+                            onClick = { activeTagFilter = null },
+                            label = { Text("All (${state.savedProjects.size})", fontSize = 10.sp) }
+                        )
+                    }
+                    items(presetTags) { tag ->
+                        FilterChip(
+                            selected = activeTagFilter == tag,
+                            onClick = { activeTagFilter = if (activeTagFilter == tag) null else tag },
+                            label = { Text("#$tag", fontSize = 10.sp) }
+                        )
+                    }
+                }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(filteredSaved, key = { it.id }) { item ->
+                        val isCurrent = item.id == state.projectId
+                        Surface(
+                            color = if (isCurrent) Color(0xFF1E293B) else Color(0xFF0F172A),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.openSavedVoxelProject(item.id)
+                                    showLibrarySheet = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (isCurrent) "${item.name} (Active)" else item.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = if (isCurrent) Color(0xFF38BDF8) else Color.White
+                                    )
+                                    val tagSuffix = if (item.tags.isNotEmpty()) {
+                                        " · " + item.tags.joinToString(" ") { "#$it" }
+                                    } else ""
+                                    Text(
+                                        text = "${item.voxelCount} voxels · ${item.frameCount} poses · ${item.gridSize}³$tagSuffix",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                                IconButton(onClick = { vm.deleteSavedVoxelProject(item.id) }) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete 3D Model",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class ViewportHitCache {
+    var faces: List<ProjectedVoxelFace> = emptyList()
+    var floorCells: List<ProjectedFloorCell> = emptyList()
+
+    fun findTopFaceAt(point: Offset): ProjectedVoxelFace? {
+        for (i in faces.indices.reversed()) {
+            val f = faces[i]
+            if (isPointInQuad(point, f.p0, f.p1, f.p2, f.p3)) {
+                return f
+            }
+        }
+        return null
+    }
+
+    fun findFloorCellAt(point: Offset): Pair<Int, Int>? {
+        for (c in floorCells) {
+            if (isPointInQuad(point, c.p0, c.p1, c.p2, c.p3)) {
+                return c.x to c.z
+            }
+        }
+        return null
+    }
+
+    private fun isPointInQuad(
+        p: Offset,
+        a: Offset,
+        b: Offset,
+        c: Offset,
+        d: Offset
+    ): Boolean = pointInTri(p, a, b, c) || pointInTri(p, a, c, d)
+
+    private fun pointInTri(p: Offset, a: Offset, b: Offset, c: Offset): Boolean {
+        val d1 = sign2d(p, a, b)
+        val d2 = sign2d(p, b, c)
+        val d3 = sign2d(p, c, a)
+        val hasNeg = (d1 < 0f) || (d2 < 0f) || (d3 < 0f)
+        val hasPos = (d1 > 0f) || (d2 > 0f) || (d3 > 0f)
+        return !(hasNeg && hasPos)
+    }
+
+    private fun sign2d(p1: Offset, p2: Offset, p3: Offset): Float =
+        (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y)
+}
+
+private data class ProjectedFloorCell(
+    val x: Int,
+    val z: Int,
+    val p0: Offset,
+    val p1: Offset,
+    val p2: Offset,
+    val p3: Offset
+)
+
+private data class ProjectedVoxelFace(
+    val block: VoxelBlock,
+    val nx: Int,
+    val ny: Int,
+    val nz: Int,
+    val depth: Float,
+    val p0: Offset,
+    val p1: Offset,
+    val p2: Offset,
+    val p3: Offset,
+    val fillColor: Color
+)
+
+@Composable
+private fun VoxelPbrViewportCanvas(
+    voxels: List<VoxelBlock>,
+    ghostVoxels: List<VoxelBlock> = emptyList(),
+    gridSize: Int,
+    voxelMaterials: Map<Int, VoxelMaterialProperties>,
+    yawDeg: Float,
+    pitchDeg: Float,
+    zoom: Float,
+    depthPreview: Boolean,
+    showFloorGrid: Boolean,
+    symmetryX: Boolean = false,
+    symmetryZ: Boolean = false,
+    isolatedSliceY: Int? = null,
+    pendingBoxAnchor: Triple<Int, Int, Int>? = null,
+    hitCache: ViewportHitCache,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val yawRad = Math.toRadians(yawDeg.toDouble()).toFloat()
+        val pitchRad = Math.toRadians(pitchDeg.toDouble()).toFloat()
+        val cosY = cos(yawRad)
+        val sinY = sin(yawRad)
+        val cosP = cos(pitchRad)
+        val sinP = sin(pitchRad)
+
+        val scale = (size.minDimension / max(gridSize.toFloat(), 8f)) * 0.88f * zoom
+        val centerX = size.width / 2f
+        val centerY = size.height * 0.56f
+        val half = gridSize / 2f
+        val baseFloorY = -half * 0.45f
+        val activeGridY = baseFloorY + (isolatedSliceY ?: 0).toFloat()
+
+        fun projectPoint(wx: Float, wy: Float, wz: Float): Triple<Float, Float, Float> {
+            val rx = wx * cosY - wz * sinY
+            val rz = wx * sinY + wz * cosY
+            val ry = wy * cosP - rz * sinP
+            val depth = wy * sinP + rz * cosP
+            return Triple(centerX + rx * scale, centerY - ry * scale, depth)
+        }
+
+        if (showFloorGrid) {
+            val floorCells = ArrayList<ProjectedFloorCell>(gridSize * gridSize)
+            val lineColor = if (isolatedSliceY != null) {
+                Color(0xFFF59E0B).copy(alpha = 0.34f)
+            } else {
+                Color(0xFF38BDF8).copy(alpha = 0.22f)
+            }
+            for (i in 0..gridSize) {
+                val pStart = projectPoint(i - half, activeGridY, -half)
+                val pEnd = projectPoint(i - half, activeGridY, gridSize - half)
+                drawLine(lineColor, Offset(pStart.first, pStart.second), Offset(pEnd.first, pEnd.second), 1f)
+
+                val qStart = projectPoint(-half, activeGridY, i - half)
+                val qEnd = projectPoint(gridSize - half, activeGridY, i - half)
+                drawLine(lineColor, Offset(qStart.first, qStart.second), Offset(qEnd.first, qEnd.second), 1f)
+            }
+            for (gx in 0 until gridSize) {
+                for (gz in 0 until gridSize) {
+                    val p0 = projectPoint(gx - half, activeGridY, gz - half)
+                    val p1 = projectPoint(gx + 1f - half, activeGridY, gz - half)
+                    val p2 = projectPoint(gx + 1f - half, activeGridY, gz + 1f - half)
+                    val p3 = projectPoint(gx - half, activeGridY, gz + 1f - half)
+                    floorCells.add(
+                        ProjectedFloorCell(
+                            x = gx,
+                            z = gz,
+                            p0 = Offset(p0.first, p0.second),
+                            p1 = Offset(p1.first, p1.second),
+                            p2 = Offset(p2.first, p2.second),
+                            p3 = Offset(p3.first, p3.second)
+                        )
+                    )
+                }
+            }
+            hitCache.floorCells = floorCells
+        } else {
+            hitCache.floorCells = emptyList()
+        }
+
+        if (symmetryX) {
+            val s0 = projectPoint(0f, activeGridY, -half)
+            val s1 = projectPoint(0f, activeGridY, gridSize - half)
+            drawLine(Color(0xFF38BDF8).copy(alpha = 0.85f), Offset(s0.first, s0.second), Offset(s1.first, s1.second), 3f)
+        }
+        if (symmetryZ) {
+            val z0 = projectPoint(-half, activeGridY, 0f)
+            val z1 = projectPoint(gridSize - half, activeGridY, 0f)
+            drawLine(Color(0xFFC084FC).copy(alpha = 0.85f), Offset(z0.first, z0.second), Offset(z1.first, z1.second), 3f)
+        }
+
+        val visibleGhosts = if (isolatedSliceY != null) {
+            ghostVoxels.filter { it.y == isolatedSliceY }
+        } else {
+            ghostVoxels
+        }
+        if (visibleGhosts.isNotEmpty() && !depthPreview) {
+            val ghostFill = Color(0xFF38BDF8).copy(alpha = 0.14f)
+            val ghostCorners = Array(8) { Triple(0f, 0f, 0f) }
+            val gPath = Path()
+            for (gv in visibleGhosts) {
+                val bx = gv.x - half
+                val by = gv.y.toFloat() + baseFloorY
+                val bz = gv.z - half
+                ghostCorners[0] = projectPoint(bx, by, bz)
+                ghostCorners[1] = projectPoint(bx + 1f, by, bz)
+                ghostCorners[2] = projectPoint(bx + 1f, by + 1f, bz)
+                ghostCorners[3] = projectPoint(bx, by + 1f, bz)
+                ghostCorners[4] = projectPoint(bx, by, bz + 1f)
+                ghostCorners[5] = projectPoint(bx + 1f, by, bz + 1f)
+                ghostCorners[6] = projectPoint(bx + 1f, by + 1f, bz + 1f)
+                ghostCorners[7] = projectPoint(bx, by + 1f, bz + 1f)
+                val top = intArrayOf(3, 2, 6, 7)
+                val c0 = ghostCorners[top[0]]
+                val c1 = ghostCorners[top[1]]
+                val c2 = ghostCorners[top[2]]
+                val c3 = ghostCorners[top[3]]
+                gPath.reset()
+                gPath.moveTo(c0.first, c0.second)
+                gPath.lineTo(c1.first, c1.second)
+                gPath.lineTo(c2.first, c2.second)
+                gPath.lineTo(c3.first, c3.second)
+                gPath.close()
+                drawPath(path = gPath, color = ghostFill)
+            }
+        }
+
+        // Subtle alignment footprint of layer directly below isolated slice
+        if (isolatedSliceY != null && isolatedSliceY > 0 && !depthPreview) {
+            val underLayer = voxels.filter { it.y == isolatedSliceY - 1 }
+            if (underLayer.isNotEmpty()) {
+                val underFill = Color(0xFF94A3B8).copy(alpha = 0.18f)
+                val uPath = Path()
+                for (uv in underLayer) {
+                    val bx = uv.x - half
+                    val by = uv.y.toFloat() + baseFloorY + 1f
+                    val bz = uv.z - half
+                    val c0 = projectPoint(bx, by, bz)
+                    val c1 = projectPoint(bx + 1f, by, bz)
+                    val c2 = projectPoint(bx + 1f, by, bz + 1f)
+                    val c3 = projectPoint(bx, by, bz + 1f)
+                    uPath.reset()
+                    uPath.moveTo(c0.first, c0.second)
+                    uPath.lineTo(c1.first, c1.second)
+                    uPath.lineTo(c2.first, c2.second)
+                    uPath.lineTo(c3.first, c3.second)
+                    uPath.close()
+                    drawPath(path = uPath, color = underFill)
+                }
+            }
+        }
+
+        val activeVoxels = if (isolatedSliceY != null) {
+            voxels.filter { it.y == isolatedSliceY }
+        } else {
+            voxels
+        }
+
+        if (activeVoxels.isEmpty()) {
+            hitCache.faces = emptyList()
+            return@Canvas
+        }
+
+        val viewDir = floatArrayOf(0f, 0f, 1f)
+        val keyLightDir = normalize3(0.45f, 0.78f, 0.42f)
+        val rimLightDir = normalize3(-0.55f, 0.35f, -0.75f)
+        val faceNormals = arrayOf(
+            intArrayOf(0, 1, 0),   // +Y top
+            intArrayOf(0, 0, 1),   // +Z front
+            intArrayOf(1, 0, 0),   // +X right
+            intArrayOf(0, 0, -1),  // -Z back
+            intArrayOf(-1, 0, 0),  // -X left
+            intArrayOf(0, -1, 0)   // -Y bottom
+        )
+        val faceVerts = arrayOf(
+            intArrayOf(3, 2, 6, 7),
+            intArrayOf(4, 5, 6, 7),
+            intArrayOf(1, 5, 6, 2),
+            intArrayOf(0, 1, 2, 3),
+            intArrayOf(0, 4, 7, 3),
+            intArrayOf(0, 1, 5, 4)
+        )
+
+        val facesToDraw = ArrayList<ProjectedVoxelFace>(activeVoxels.size * 3)
+        var minDepth = Float.MAX_VALUE
+        var maxDepth = -Float.MAX_VALUE
+        val corners = Array(8) { Triple(0f, 0f, 0f) }
+
+        for (v in activeVoxels) {
+            val bx = v.x - half
+            val by = v.y.toFloat() + baseFloorY
+            val bz = v.z - half
+
+            corners[0] = projectPoint(bx, by, bz)
+            corners[1] = projectPoint(bx + 1f, by, bz)
+            corners[2] = projectPoint(bx + 1f, by + 1f, bz)
+            corners[3] = projectPoint(bx, by + 1f, bz)
+            corners[4] = projectPoint(bx, by, bz + 1f)
+            corners[5] = projectPoint(bx + 1f, by, bz + 1f)
+            corners[6] = projectPoint(bx + 1f, by + 1f, bz + 1f)
+            corners[7] = projectPoint(bx, by + 1f, bz + 1f)
+
+            val mat = voxelMaterials.materialFor(v.colorArgb)
+            val rawBaseColor = Color(v.colorArgb)
+            val noiseDelta = if (mat.noise > 0.02f) {
+                val voxelHash = (v.x * 73856093) xor (v.y * 19349663) xor (v.z * 83492791)
+                (((voxelHash and 3) - 1.5f) / 1.5f) * mat.noise * 0.14f
+            } else {
+                0f
+            }
+            val baseColor = Color(
+                red = (rawBaseColor.red + noiseDelta).coerceIn(0f, 1f),
+                green = (rawBaseColor.green + noiseDelta).coerceIn(0f, 1f),
+                blue = (rawBaseColor.blue + noiseDelta).coerceIn(0f, 1f),
+                alpha = rawBaseColor.alpha
+            )
+            val noisyRoughness = (mat.roughness - noiseDelta * 0.35f).coerceIn(0.04f, 1f)
+
+            for (fIdx in 0 until 6) {
+                val n = faceNormals[fIdx]
+                val nxF = n[0].toFloat()
+                val nyF = n[1].toFloat()
+                val nzF = n[2].toFloat()
+
+                val rnx = nxF * cosY - nzF * sinY
+                val rnz = nxF * sinY + nzF * cosY
+                val rny = nyF * cosP - rnz * sinP
+                val viewNz = nyF * sinP + rnz * cosP
+                if (viewNz <= 0f) continue
+
+                val vIdx = faceVerts[fIdx]
+                val c0 = corners[vIdx[0]]
+                val c1 = corners[vIdx[1]]
+                val c2 = corners[vIdx[2]]
+                val c3 = corners[vIdx[3]]
+                val avgDepth = (c0.third + c1.third + c2.third + c3.third) * 0.25f
+                if (avgDepth < minDepth) minDepth = avgDepth
+                if (avgDepth > maxDepth) maxDepth = avgDepth
+
+                val shaded = if (depthPreview) {
+                    Color.Gray
+                } else {
+                    shadePbrFace(
+                        baseColor = baseColor,
+                        metallic = mat.metallic,
+                        roughness = noisyRoughness,
+                        emissive = mat.emissive,
+                        nx = rnx,
+                        ny = rny,
+                        nz = viewNz,
+                        viewDir = viewDir,
+                        keyLight = keyLightDir,
+                        rimLight = rimLightDir
+                    )
+                }
+
+                facesToDraw.add(
+                    ProjectedVoxelFace(
+                        block = v,
+                        nx = n[0],
+                        ny = n[1],
+                        nz = n[2],
+                        depth = avgDepth,
+                        p0 = Offset(c0.first, c0.second),
+                        p1 = Offset(c1.first, c1.second),
+                        p2 = Offset(c2.first, c2.second),
+                        p3 = Offset(c3.first, c3.second),
+                        fillColor = shaded
+                    )
+                )
+            }
+        }
+
+        facesToDraw.sortBy { it.depth }
+        hitCache.faces = facesToDraw
+
+        val span = max(0.01f, maxDepth - minDepth)
+        val path = Path()
+
+        for (face in facesToDraw) {
+            val fill = if (depthPreview) {
+                val t = ((maxDepth - face.depth) / span).coerceIn(0f, 1f)
+                val shade = (0.08f + (1f - t).pow(1.15f) * 0.86f).coerceIn(0.08f, 0.96f)
+                Color(shade, shade, shade, 1f)
+            } else {
+                face.fillColor
+            }
+            path.reset()
+            path.moveTo(face.p0.x, face.p0.y)
+            path.lineTo(face.p1.x, face.p1.y)
+            path.lineTo(face.p2.x, face.p2.y)
+            path.lineTo(face.p3.x, face.p3.y)
+            path.close()
+            drawPath(path = path, color = fill)
+        }
+
+        pendingBoxAnchor?.let { anchor ->
+            val ax = anchor.first - half
+            val ay = anchor.second.toFloat() + baseFloorY
+            val az = anchor.third - half
+            val ac = Array(8) { Triple(0f, 0f, 0f) }
+            ac[0] = projectPoint(ax, ay, az)
+            ac[1] = projectPoint(ax + 1f, ay, az)
+            ac[2] = projectPoint(ax + 1f, ay + 1f, az)
+            ac[3] = projectPoint(ax, ay + 1f, az)
+            ac[4] = projectPoint(ax, ay, az + 1f)
+            ac[5] = projectPoint(ax + 1f, ay, az + 1f)
+            ac[6] = projectPoint(ax + 1f, ay + 1f, az + 1f)
+            ac[7] = projectPoint(ax, ay + 1f, az + 1f)
+            val edges = arrayOf(
+                0 to 1, 1 to 2, 2 to 3, 3 to 0,
+                4 to 5, 5 to 6, 6 to 7, 7 to 4,
+                0 to 4, 1 to 5, 2 to 6, 3 to 7
+            )
+            for ((i0, i1) in edges) {
+                drawLine(
+                    color = Color(0xFFF59E0B),
+                    start = Offset(ac[i0].first, ac[i0].second),
+                    end = Offset(ac[i1].first, ac[i1].second),
+                    strokeWidth = 3f
+                )
+            }
+        }
+    }
+}
+
+private fun normalize3(x: Float, y: Float, z: Float): FloatArray {
+    val len = kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(1e-5f)
+    return floatArrayOf(x / len, y / len, z / len)
+}
+
+private fun shadePbrFace(
+    baseColor: Color,
+    metallic: Float,
+    roughness: Float,
+    emissive: Float = 0f,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+    viewDir: FloatArray,
+    keyLight: FloatArray,
+    rimLight: FloatArray
+): Color {
+    val ndotl = max(0f, nx * keyLight[0] + ny * keyLight[1] + nz * keyLight[2])
+    val ndotRim = max(0f, nx * rimLight[0] + ny * rimLight[1] + nz * rimLight[2])
+
+    val halfVec = normalize3(
+        keyLight[0] + viewDir[0],
+        keyLight[1] + viewDir[1],
+        keyLight[2] + viewDir[2]
+    )
+    val ndoth = max(0f, nx * halfVec[0] + ny * halfVec[1] + nz * halfVec[2])
+    val shininess = 4f + (1f - roughness) * 88f
+    val specLobe = ndoth.pow(shininess) * (1.15f - roughness * 0.82f)
+
+    val diffuseEnergy = (1f - metallic * 0.72f) * (0.28f + 0.75f * ndotl)
+    val diffuseColor = Color(
+        red = (baseColor.red * diffuseEnergy).coerceIn(0f, 1f),
+        green = (baseColor.green * diffuseEnergy).coerceIn(0f, 1f),
+        blue = (baseColor.blue * diffuseEnergy).coerceIn(0f, 1f)
+    )
+    val specTint = lerp(Color.White, baseColor, metallic)
+    val rimColor = Color(0xFF38BDF8)
+    val emissiveBoost = emissive.coerceIn(0f, 1f) * 0.85f
+
+    val outR = (diffuseColor.red + specTint.red * specLobe * (0.35f + metallic * 0.75f) + rimColor.red * ndotRim * 0.16f + baseColor.red * emissiveBoost).coerceIn(0f, 1f)
+    val outG = (diffuseColor.green + specTint.green * specLobe * (0.35f + metallic * 0.75f) + rimColor.green * ndotRim * 0.16f + baseColor.green * emissiveBoost).coerceIn(0f, 1f)
+    val outB = (diffuseColor.blue + specTint.blue * specLobe * (0.35f + metallic * 0.75f) + rimColor.blue * ndotRim * 0.16f + baseColor.blue * emissiveBoost).coerceIn(0f, 1f)
+    return Color(outR, outG, outB, 1f)
+}

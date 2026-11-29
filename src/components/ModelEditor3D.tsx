@@ -2,9 +2,14 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Voxel, VoxelToolType, ToolSettings } from '../types/sprite';
+import { Voxel, VoxelMaterialProperties, VoxelToolType, ToolSettings } from '../types/sprite';
 import { Wand2, X } from 'lucide-react';
 import { CameraNavigator3D, ViewPreset } from './CameraNavigator3D';
+import {
+  DEFAULT_VOXEL_MATERIAL,
+  MaterialSettingsPanel,
+  normalizeVoxelColorKey
+} from './MaterialSettingsPanel';
 
 interface ModelEditor3DProps {
   voxels: Voxel[];
@@ -38,9 +43,12 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const [boxStart, setBoxStart] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [showMaterialPanel, setShowMaterialPanel] = useState<boolean>(false);
 
   const showGrid = toolSettings.voxelShowGrid !== false;
   const autoRotate = Boolean(toolSettings.voxelAutoRotate);
+  const depthPreview = Boolean(toolSettings.voxelDepthPreview);
+  const voxelMaterials: Record<string, VoxelMaterialProperties> = toolSettings.voxelMaterials ?? {};
   const sliceY = Math.min(gridSize - 1, Math.max(0, toolSettings.voxelSliceY ?? 0));
 
   // Clear pending box corner if user leaves box tool
@@ -56,6 +64,9 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     renderer: THREE.WebGLRenderer;
     controls: OrbitControls;
     instancedMesh: THREE.InstancedMesh | null;
+    standardMaterial: THREE.MeshStandardMaterial;
+    depthMaterial: THREE.ShaderMaterial;
+    shadowPlane: THREE.Mesh;
     gridHelper: THREE.GridHelper | null;
     baseGridHelper: THREE.GridHelper | null;
     ghostMesh: THREE.Mesh;
@@ -105,6 +116,16 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
   useEffect(() => {
     boxStartRef.current = boxStart;
   }, [boxStart]);
+
+  const depthPreviewRef = useRef<boolean>(depthPreview);
+  useEffect(() => {
+    depthPreviewRef.current = depthPreview;
+  }, [depthPreview]);
+
+  const voxelMaterialsRef = useRef<Record<string, VoxelMaterialProperties>>(voxelMaterials);
+  useEffect(() => {
+    voxelMaterialsRef.current = voxelMaterials;
+  }, [voxelMaterials]);
 
   // Mount Three.js scene once
   useEffect(() => {
@@ -197,6 +218,66 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     shadowPlane.position.y = -0.015;
     shadowPlane.receiveShadow = !isSoftwareGl;
     scene.add(shadowPlane);
+
+    // Reusable Voxel Materials: Per-Voxel-Color PBR Standard & Linearized Grayscale Depth Heatmap
+    const standardMaterial = new THREE.MeshStandardMaterial({
+      roughness: DEFAULT_VOXEL_MATERIAL.roughness,
+      metalness: DEFAULT_VOXEL_MATERIAL.metallic
+    });
+    standardMaterial.customProgramCacheKey = () => 'voxel-per-color-pbr-v1';
+    standardMaterial.onBeforeCompile = shader => {
+      shader.vertexShader =
+        'attribute float aMetalness;\nattribute float aRoughness;\nvarying float vInstanceMetalness;\nvarying float vInstanceRoughness;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvInstanceMetalness = aMetalness;\nvInstanceRoughness = aRoughness;'
+        );
+      shader.fragmentShader =
+        'varying float vInstanceMetalness;\nvarying float vInstanceRoughness;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <roughnessmap_fragment>',
+            '#include <roughnessmap_fragment>\nroughnessFactor = clamp(vInstanceRoughness, 0.04, 1.0);'
+          )
+          .replace(
+            '#include <metalnessmap_fragment>',
+            '#include <metalnessmap_fragment>\nmetalnessFactor = clamp(vInstanceMetalness, 0.0, 1.0);'
+          );
+    };
+
+    const depthMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uNearDist: { value: 4.0 },
+        uFarDist: { value: 64.0 },
+        uClipDist: { value: 2.0 }
+      },
+      vertexShader: `
+        varying float vCameraDist;
+        void main() {
+          vec4 localPos = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            localPos = instanceMatrix * localPos;
+          #endif
+          vec4 mvPosition = modelViewMatrix * localPos;
+          vCameraDist = -mvPosition.z;
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform float uNearDist;
+        uniform float uFarDist;
+        uniform float uClipDist;
+        varying float vCameraDist;
+        void main() {
+          float span = max(0.001, uFarDist - uNearDist);
+          float normalized = clamp((vCameraDist - uNearDist) / span, 0.0, 1.0);
+          float heatmap = pow(1.0 - normalized, 1.15);
+          float shade = vCameraDist <= uClipDist ? 1.0 : mix(0.08, 0.94, heatmap);
+          gl_FragColor = vec4(shade, shade, shade, 1.0);
+        }
+      `,
+      toneMapped: false
+    });
 
     // Invisible Raycasting Build Floor Plane
     const planeGeo = new THREE.PlaneGeometry(120, 120);
@@ -328,6 +409,18 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
         }
 
         controls.update();
+
+        // Update depth heatmap camera-distance bounds without heap allocations
+        if (depthPreviewRef.current && state) {
+          const camDist = camera.position.distanceTo(controls.target);
+          const span = Math.max(8, gridSizeRef.current * 0.75);
+          const nearDist = Math.max(camera.near, camDist - span * 0.7);
+          const farDist = Math.max(nearDist + 4.0, camDist + span * 0.7);
+          state.depthMaterial.uniforms.uNearDist.value = nearDist;
+          state.depthMaterial.uniforms.uFarDist.value = farDist;
+          state.depthMaterial.uniforms.uClipDist.value = camera.near + 2.0;
+        }
+
         renderer.render(scene, camera);
         renderBusy = false;
         if (renderDirty || controls.autoRotate) {
@@ -351,6 +444,9 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       renderer,
       controls,
       instancedMesh: null,
+      standardMaterial,
+      depthMaterial,
+      shadowPlane,
       gridHelper: null,
       baseGridHelper: null,
       ghostMesh,
@@ -389,6 +485,8 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       controls.removeEventListener('change', requestRender);
       controls.removeEventListener('start', handleControlStart);
       controls.dispose();
+      standardMaterial.dispose();
+      depthMaterial.dispose();
       shadowGeo.dispose();
       shadowMat.dispose();
       planeGeo.dispose();
@@ -418,6 +516,27 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       threeRef.current.requestRender();
     }
   }, [autoRotate]);
+
+  // Sync Depth Preview mode (grayscale camera-distance heatmap + clipping inspection zoom)
+  useEffect(() => {
+    const state = threeRef.current;
+    if (!state) return;
+
+    const bgHex = depthPreview ? 0x04060b : 0x090d16;
+    if (state.scene.background instanceof THREE.Color) {
+      state.scene.background.setHex(bgHex);
+    }
+    if (state.scene.fog instanceof THREE.Fog) {
+      state.scene.fog.color.setHex(bgHex);
+    }
+    state.shadowPlane.visible = !depthPreview;
+    state.controls.minDistance = depthPreview ? 1.5 : 5;
+
+    if (state.instancedMesh) {
+      state.instancedMesh.material = depthPreview ? state.depthMaterial : state.standardMaterial;
+    }
+    state.requestRender();
+  }, [depthPreview]);
 
   // Sync Floor Grid, Elevated Slice Plane, and Symmetry Planes
   useEffect(() => {
@@ -486,7 +605,6 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     if (state.instancedMesh) {
       scene.remove(state.instancedMesh);
       state.instancedMesh.geometry.dispose();
-      (state.instancedMesh.material as THREE.Material).dispose();
       state.instancedMesh = null;
     }
 
@@ -496,12 +614,12 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     }
 
     const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({
-      roughness: 0.38,
-      metalness: 0.08
-    });
+    const activeMat = depthPreviewRef.current ? state.depthMaterial : state.standardMaterial;
+    const matMap = voxelMaterialsRef.current;
+    const metalnessArr = new Float32Array(voxels.length);
+    const roughnessArr = new Float32Array(voxels.length);
 
-    const mesh = new THREE.InstancedMesh(geo, mat, voxels.length);
+    const mesh = new THREE.InstancedMesh(geo, activeMat, voxels.length);
     mesh.castShadow = !state.isSoftwareGl;
     mesh.receiveShadow = !state.isSoftwareGl;
 
@@ -512,7 +630,13 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
       mesh.setMatrixAt(i, _mat4);
       _color.set(v.color);
       mesh.setColorAt(i, _color);
+      const props = matMap[normalizeVoxelColorKey(v.color)] ?? DEFAULT_VOXEL_MATERIAL;
+      metalnessArr[i] = props.metallic;
+      roughnessArr[i] = props.roughness;
     }
+
+    geo.setAttribute('aMetalness', new THREE.InstancedBufferAttribute(metalnessArr, 1));
+    geo.setAttribute('aRoughness', new THREE.InstancedBufferAttribute(roughnessArr, 1));
 
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -522,6 +646,28 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
     state.instancedMesh = mesh;
     requestRender();
   }, [voxels, gridSize]);
+
+  // Update per-instance PBR metallic/roughness buffers in-place without geometry rebuilds
+  useEffect(() => {
+    const state = threeRef.current;
+    const mesh = state?.instancedMesh;
+    if (!state || !mesh) return;
+    const aMetal = mesh.geometry.getAttribute('aMetalness') as THREE.InstancedBufferAttribute | undefined;
+    const aRough = mesh.geometry.getAttribute('aRoughness') as THREE.InstancedBufferAttribute | undefined;
+    if (!aMetal || !aRough) return;
+
+    const metalArray = aMetal.array as Float32Array;
+    const roughArray = aRough.array as Float32Array;
+    const count = Math.min(voxels.length, metalArray.length);
+    for (let i = 0; i < count; i++) {
+      const props = voxelMaterials[normalizeVoxelColorKey(voxels[i].color)] ?? DEFAULT_VOXEL_MATERIAL;
+      metalArray[i] = props.metallic;
+      roughArray[i] = props.roughness;
+    }
+    aMetal.needsUpdate = true;
+    aRough.needsUpdate = true;
+    state.requestRender();
+  }, [voxelMaterials, voxels]);
 
   // Sync Box Corner Anchor Visual
   useEffect(() => {
@@ -1075,16 +1221,23 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
           <span className="text-slate-600" aria-hidden="true">·</span>
           <span className="text-slate-400">{gridSize}³</span>
         </div>
-        {(sliceY > 0 || activeSymLabel || activeVoxelTool === 'camera') && (
-          <div className="text-[11px] font-mono tabular-nums text-sky-400 flex items-center gap-2">
+        {(sliceY > 0 || activeSymLabel || activeVoxelTool === 'camera' || depthPreview) && (
+          <div className="text-[11px] font-mono tabular-nums text-sky-400 flex items-center gap-2 flex-wrap">
             {sliceY > 0 && <span>Floor Y:{sliceY}</span>}
             {activeSymLabel && <span>Sym {activeSymLabel}</span>}
             {activeVoxelTool === 'camera' && <span className="text-indigo-300">Orbit Lock</span>}
+            {depthPreview && (
+              <span className="text-slate-200 flex items-center gap-1.5">
+                <span>Depth</span>
+                <span className="inline-block w-12 h-2 rounded-xs bg-gradient-to-r from-white via-slate-400 to-slate-900 border border-slate-700" />
+                <span className="text-[10px] text-slate-400">Near→Far</span>
+              </span>
+            )}
           </div>
         )}
       </div>
 
-      {/* Compact Top-Right Camera Navigator */}
+      {/* Compact Top-Right Camera Navigator, Material Settings & Depth Preview Toggle */}
       <CameraNavigator3D
         onRotateCamera={handleRotateCamera}
         onPanCamera={handlePanCamera}
@@ -1095,7 +1248,24 @@ export const ModelEditor3D: React.FC<ModelEditor3DProps> = ({
         onToggleInspectMode={() => onSelectVoxelTool(activeVoxelTool === 'camera' ? 'add' : 'camera')}
         autoRotate={autoRotate}
         onToggleAutoRotate={() => onUpdateToolSettings({ voxelAutoRotate: !autoRotate })}
+        depthPreview={depthPreview}
+        onToggleDepthPreview={() => onUpdateToolSettings({ voxelDepthPreview: !depthPreview })}
+        showMaterialPanel={showMaterialPanel}
+        onToggleMaterialPanel={() => setShowMaterialPanel(prev => !prev)}
       />
+
+      {/* Per-Voxel-Color Material Settings Panel */}
+      {showMaterialPanel && (
+        <div className="absolute top-16 right-3 z-30 max-h-[calc(100%-4.75rem)] overflow-y-auto pointer-events-auto rounded-3xl">
+          <MaterialSettingsPanel
+            voxels={voxels}
+            activeColor={activeColor}
+            voxelMaterials={voxelMaterials}
+            onUpdateVoxelMaterials={next => onUpdateToolSettings({ voxelMaterials: next })}
+            onClose={() => setShowMaterialPanel(false)}
+          />
+        </div>
+      )}
 
       {/* Box Tool Corner-2 Prompt */}
       {activeVoxelTool === 'box' && boxStart && (

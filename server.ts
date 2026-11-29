@@ -19,6 +19,7 @@ interface OAuthStateEntry {
 interface SessionEntry {
   token: string;
   user: GitHubUser;
+  scopes: string[];
   createdAt: number;
 }
 
@@ -33,18 +34,51 @@ interface RepoSummary {
 
 interface WorkspaceFile {
   path: string;
-  contentBase64: string;
+  size: number;
+  gitBlobSha: string;
+  textContent: string | null;
+  contentBase64: string | null;
+}
+
+interface PushJobResult {
+  ok: true;
+  repoUrl: string;
+  commitUrl: string;
+  branch: string;
+  fullName: string;
+  filesCount: number;
+  uploadedCount: number;
+}
+
+interface PushJobEntry {
+  id: string;
+  sessionId: string;
+  status: 'running' | 'completed' | 'failed';
+  message: string;
+  progress: number;
+  total: number;
+  createdAt: number;
+  updatedAt: number;
+  result?: PushJobResult;
+  error?: string;
+  statusCode?: number;
+  needsWorkflowScope?: boolean;
 }
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = path.resolve(process.cwd());
 const STATE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const PUSH_JOB_TTL_MS = 30 * 60 * 1000;
 const SESSION_COOKIE_NAME = 'sf_gh_session';
 
 const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
+  'build',
+  '.gradle',
+  '.kotlin',
+  '.cxx',
   '.git',
   '.aistudio',
   '.cache',
@@ -63,6 +97,7 @@ const IGNORED_FILES = new Set([
 
 const oauthStates = new Map<string, OAuthStateEntry>();
 const sessions = new Map<string, SessionEntry>();
+const pushJobs = new Map<string, PushJobEntry>();
 
 function pruneExpiredMaps(): void {
   const now = Date.now();
@@ -74,6 +109,11 @@ function pruneExpiredMaps(): void {
   for (const [key, entry] of sessions.entries()) {
     if (now - entry.createdAt > SESSION_TTL_MS) {
       sessions.delete(key);
+    }
+  }
+  for (const [key, entry] of pushJobs.entries()) {
+    if (now - entry.updatedAt > PUSH_JOB_TTL_MS) {
+      pushJobs.delete(key);
     }
   }
 }
@@ -239,7 +279,7 @@ function renderPopupCallbackHtml(payload: Record<string, unknown>, title: string
 async function githubApiRequest<T>(
   token: string,
   apiPath: string,
-  options: { method?: string; body?: unknown } = {}
+  options: { method?: string; body?: unknown; timeoutMs?: number; retries?: number } = {}
 ): Promise<{ status: number; data: T }> {
   const url = apiPath.startsWith('https://') ? apiPath : `https://api.github.com${apiPath}`;
   const headers: Record<string, string> = {
@@ -252,26 +292,62 @@ async function githubApiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(url, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const maxAttempts = Math.max(1, (options.retries ?? 2) + 1);
+  const timeoutMs = options.timeoutMs ?? 25000;
+  let lastError: unknown = null;
 
-  const text = await response.text();
-  let data: unknown = {};
-  if (text) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      data = JSON.parse(text);
-    } catch {
-      data = { message: text };
+      const response = await fetch(url, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      const text = await response.text();
+      let data: unknown = {};
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { message: text };
+        }
+      }
+
+      if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+        await sleep(450 * attempt);
+        continue;
+      }
+
+      return { status: response.status, data: data as T };
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await sleep(450 * attempt);
+        continue;
+      }
     }
   }
 
-  return { status: response.status, data: data as T };
+  throw lastError instanceof Error ? lastError : new Error('GitHub API request failed.');
 }
 
-function collectWorkspaceFiles(rootDir: string): WorkspaceFile[] {
+const utf8StrictDecoder = new TextDecoder('utf-8', { fatal: true });
+
+function computeGitBlobSha(buffer: Buffer): string {
+  return crypto
+    .createHash('sha1')
+    .update(`blob ${buffer.length}\0`)
+    .update(buffer)
+    .digest('hex');
+}
+
+function collectWorkspaceFiles(
+  rootDir: string,
+  options: { includeWorkflows?: boolean } = {}
+): WorkspaceFile[] {
+  const includeWorkflows = options.includeWorkflows !== false;
   const files: WorkspaceFile[] = [];
 
   const walk = (currentDir: string, relBase: string) => {
@@ -282,16 +358,44 @@ function collectWorkspaceFiles(rootDir: string): WorkspaceFile[] {
         const nextDir = path.resolve(currentDir, entry.name);
         if (!nextDir.startsWith(rootDir + path.sep)) continue;
         const nextRel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (!includeWorkflows && nextRel === '.github/workflows') continue;
         walk(nextDir, nextRel);
       } else if (entry.isFile()) {
-        if (IGNORED_FILES.has(entry.name) || entry.name.endsWith('.zip')) continue;
+        if (
+          IGNORED_FILES.has(entry.name) ||
+          entry.name.endsWith('.zip') ||
+          entry.name.endsWith('.apk') ||
+          entry.name.endsWith('.aab')
+        ) {
+          continue;
+        }
         const fullPath = path.resolve(currentDir, entry.name);
         if (!fullPath.startsWith(rootDir + path.sep)) continue;
         const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (!includeWorkflows && relPath.startsWith('.github/workflows/')) continue;
+
         const buffer = fs.readFileSync(fullPath);
+        const gitBlobSha = computeGitBlobSha(buffer);
+
+        let textContent: string | null = null;
+        if (!buffer.includes(0) && buffer.length <= 512 * 1024) {
+          try {
+            const decoded = utf8StrictDecoder.decode(buffer);
+            // GitHub converts CRLF or validates UTF-8 when using inline content; keep exact bytes via blob for CRLF files
+            if (!decoded.includes('\r')) {
+              textContent = decoded;
+            }
+          } catch {
+            textContent = null;
+          }
+        }
+
         files.push({
           path: relPath,
-          contentBase64: buffer.toString('base64'),
+          size: buffer.length,
+          gitBlobSha,
+          textContent,
+          contentBase64: textContent === null ? buffer.toString('base64') : null,
         });
       }
     }
@@ -351,6 +455,7 @@ async function startServer(): Promise<void> {
     res.json({
       configured: Boolean(creds),
       connected: Boolean(active),
+      hasWorkflowScope: active ? active.entry.scopes.includes('workflow') : false,
       callbackUrl,
       user: active ? active.entry.user : null,
     });
@@ -379,7 +484,7 @@ async function startServer(): Promise<void> {
     const params = new URLSearchParams({
       client_id: creds.clientId,
       redirect_uri: callbackUrl,
-      scope: 'repo',
+      scope: 'repo workflow',
       state,
     });
 
@@ -452,6 +557,7 @@ async function startServer(): Promise<void> {
 
       const tokenJson = (await tokenRes.json()) as {
         access_token?: string;
+        scope?: string;
         error?: string;
         error_description?: string;
       };
@@ -471,6 +577,7 @@ async function startServer(): Promise<void> {
       }
 
       const accessToken = tokenJson.access_token;
+      const scopes = (tokenJson.scope || '').split(/[\s,]+/).filter(Boolean);
       const userRes = await githubApiRequest<{
         login: string;
         name: string | null;
@@ -500,6 +607,7 @@ async function startServer(): Promise<void> {
       sessions.set(sessionId, {
         token: accessToken,
         user,
+        scopes,
         createdAt: Date.now(),
       });
 
@@ -510,7 +618,12 @@ async function startServer(): Promise<void> {
       res.setHeader('Cache-Control', 'no-store');
       res.send(
         renderPopupCallbackHtml(
-          { type: 'GITHUB_OAUTH_SUCCESS', sessionId, user },
+          {
+            type: 'GITHUB_OAUTH_SUCCESS',
+            sessionId,
+            user,
+            hasWorkflowScope: scopes.includes('workflow'),
+          },
           'Connected to GitHub',
           `Signed in as @${user.login}. Returning to SpriteForge...`
         )
@@ -582,7 +695,39 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Push entire workspace to GitHub via Git Data API
+  // Poll async GitHub push job status
+  app.get('/api/github/push/:jobId', (req: Request, res: Response) => {
+    const active = getSessionFromRequest(req);
+    if (!active) {
+      res.status(401).json({ error: 'Please connect your GitHub account first.' });
+      return;
+    }
+
+    const jobId = String(req.params.jobId || '').trim();
+    const job = pushJobs.get(jobId);
+    if (!job || job.sessionId !== active.sessionId) {
+      res.status(404).json({ error: 'Push job not found or expired.' });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      job: {
+        id: job.id,
+        status: job.status,
+        message: job.message,
+        progress: job.progress,
+        total: job.total,
+        result: job.result,
+        error: job.error,
+        statusCode: job.statusCode,
+        needsWorkflowScope: job.needsWorkflowScope,
+      },
+    });
+  });
+
+  // Push entire workspace to GitHub via async job + fast inline Git Trees API
   app.post('/api/github/push', requireCsrfHeader, async (req: Request, res: Response) => {
     const active = getSessionFromRequest(req);
     if (!active) {
@@ -597,6 +742,7 @@ async function startServer(): Promise<void> {
       branch?: unknown;
       isPrivate?: unknown;
       commitMessage?: unknown;
+      includeWorkflows?: unknown;
     };
 
     const mode = body.mode === 'existing' ? 'existing' : 'new';
@@ -608,6 +754,7 @@ async function startServer(): Promise<void> {
     const branch =
       typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
     const isPrivate = Boolean(body.isPrivate);
+    const includeWorkflows = body.includeWorkflows !== false;
     const rawMsg = typeof body.commitMessage === 'string' ? body.commitMessage.trim() : '';
     const commitMessage = rawMsg.slice(0, 200) || 'Push SpriteForge Studio app source';
 
@@ -628,271 +775,433 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    pruneExpiredMaps();
+    const jobId = crypto.randomBytes(24).toString('hex');
+    const now = Date.now();
+    const job: PushJobEntry = {
+      id: jobId,
+      sessionId: active.sessionId,
+      status: 'running',
+      message: 'Preparing repository...',
+      progress: 0,
+      total: 100,
+      createdAt: now,
+      updatedAt: now,
+    };
+    pushJobs.set(jobId, job);
+
+    const updateJob = (patch: Partial<PushJobEntry>) => {
+      Object.assign(job, patch, { updatedAt: Date.now() });
+    };
+
+    const failJob = (error: string, statusCode = 500, needsWorkflowScope = false) => {
+      updateJob({
+        status: 'failed',
+        error,
+        statusCode,
+        needsWorkflowScope,
+      });
+    };
+
     const token = active.entry.token;
+    const currentUserLogin = active.entry.user.login;
 
-    try {
-      let targetOwner = active.entry.user.login;
-      let repoHtmlUrl = `https://github.com/${targetOwner}/${repoName}`;
-      let defaultBranch = branch;
+    void (async () => {
+      try {
+        let targetOwner = currentUserLogin;
+        let repoHtmlUrl = `https://github.com/${targetOwner}/${repoName}`;
+        let defaultBranch = branch;
 
-      if (mode === 'new') {
-        const createRes = await githubApiRequest<{
-          name?: string;
-          full_name?: string;
-          html_url?: string;
-          default_branch?: string;
-          owner?: { login: string };
-          message?: string;
-        }>(token, '/user/repos', {
-          method: 'POST',
-          body: {
-            name: repoName,
-            private: isPrivate,
-            auto_init: true,
-            description: 'SpriteForge Studio - 2D Sprite & 3D Voxel Editor',
-          },
-        });
-
-        if (createRes.status >= 400) {
-          const msg =
-            createRes.status === 422
-              ? `Repository "${repoName}" already exists. Switch to "Existing Repo" to push into it.`
-              : createRes.data.message || 'Could not create GitHub repository.';
-          res.status(createRes.status).json({ error: msg });
-          return;
-        }
-
-        targetOwner = createRes.data.owner?.login || active.entry.user.login;
-        repoHtmlUrl = createRes.data.html_url || `https://github.com/${targetOwner}/${repoName}`;
-        defaultBranch = createRes.data.default_branch || 'main';
-      } else {
-        targetOwner = owner;
-        const repoInfo = await githubApiRequest<{
-          html_url?: string;
-          default_branch?: string;
-          message?: string;
-        }>(token, `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`);
-
-        if (repoInfo.status >= 400) {
-          res.status(repoInfo.status).json({
-            error: repoInfo.data.message || `Repository ${targetOwner}/${repoName} was not found.`,
-          });
-          return;
-        }
-        repoHtmlUrl = repoInfo.data.html_url || repoHtmlUrl;
-        defaultBranch = repoInfo.data.default_branch || branch;
-      }
-
-      const repoBasePath = `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`;
-
-      // Locate or initialize branch ref
-      let parentCommitSha: string | null = null;
-      let branchExists = false;
-
-      const lookupBranchSha = async (branchName: string): Promise<{ sha: string | null; empty: boolean }> => {
-        const refRes = await githubApiRequest<{
-          object?: { sha: string };
-          message?: string;
-        }>(token, `${repoBasePath}/git/ref/heads/${encodeURIComponent(branchName)}`);
-
-        if (refRes.status === 200 && refRes.data.object?.sha) {
-          return { sha: refRes.data.object.sha, empty: false };
-        }
-        if (refRes.status === 409) {
-          return { sha: null, empty: true };
-        }
-        return { sha: null, empty: false };
-      };
-
-      // Give GitHub auto_init a short window if newly created
-      if (mode === 'new') {
-        for (let attempt = 0; attempt < 4; attempt++) {
-          const check = await lookupBranchSha(defaultBranch);
-          if (check.sha) {
-            parentCommitSha = check.sha;
-            if (defaultBranch === branch) branchExists = true;
-            break;
-          }
-          await sleep(600);
-        }
-      } else {
-        const targetCheck = await lookupBranchSha(branch);
-        if (targetCheck.sha) {
-          parentCommitSha = targetCheck.sha;
-          branchExists = true;
-        } else if (!targetCheck.empty && defaultBranch !== branch) {
-          const defaultCheck = await lookupBranchSha(defaultBranch);
-          if (defaultCheck.sha) {
-            parentCommitSha = defaultCheck.sha;
-          }
-        }
-      }
-
-      // If repo is still empty (0 commits), seed initial commit via Contents API so Git Data API works
-      if (!parentCommitSha) {
-        const seedRes = await githubApiRequest<{
-          commit?: { sha: string };
-          message?: string;
-        }>(token, `${repoBasePath}/contents/README.md`, {
-          method: 'PUT',
-          body: {
-            message: 'Initialize repository',
-            content: Buffer.from(
-              `# ${repoName}\n\nSpriteForge 2D Sprite & 3D Voxel Studio\n`,
-              'utf8'
-            ).toString('base64'),
-            branch,
-          },
-        });
-
-        if (seedRes.status >= 400 || !seedRes.data.commit?.sha) {
-          res.status(seedRes.status >= 400 ? seedRes.status : 500).json({
-            error: seedRes.data.message || 'Failed to initialize empty GitHub repository.',
-          });
-          return;
-        }
-        parentCommitSha = seedRes.data.commit.sha;
-        branchExists = true;
-      }
-
-      // Read parent commit's tree SHA
-      const commitInfo = await githubApiRequest<{
-        tree?: { sha: string };
-        message?: string;
-      }>(token, `${repoBasePath}/git/commits/${parentCommitSha}`);
-
-      if (commitInfo.status >= 400 || !commitInfo.data.tree?.sha) {
-        res.status(502).json({
-          error: commitInfo.data.message || 'Failed to read base commit tree on GitHub.',
-        });
-        return;
-      }
-      const baseTreeSha = commitInfo.data.tree.sha;
-
-      // Collect all workspace files and upload blobs in batches
-      const workspaceFiles = collectWorkspaceFiles(ROOT_DIR);
-      if (workspaceFiles.length === 0) {
-        res.status(500).json({ error: 'No workspace source files were found to push.' });
-        return;
-      }
-
-      const blobEntries = await runInBatches(workspaceFiles, 6, async file => {
-        const blobRes = await githubApiRequest<{ sha?: string; message?: string }>(
-          token,
-          `${repoBasePath}/git/blobs`,
-          {
+        if (mode === 'new') {
+          updateJob({ message: `Creating repository ${repoName}...`, progress: 5 });
+          const createRes = await githubApiRequest<{
+            name?: string;
+            full_name?: string;
+            html_url?: string;
+            default_branch?: string;
+            owner?: { login: string };
+            message?: string;
+          }>(token, '/user/repos', {
             method: 'POST',
             body: {
-              content: file.contentBase64,
-              encoding: 'base64',
+              name: repoName,
+              private: isPrivate,
+              auto_init: true,
+              description: 'SpriteForge Studio - 2D Sprite & 3D Voxel Editor',
             },
+          });
+
+          if (createRes.status >= 400) {
+            const msg =
+              createRes.status === 422
+                ? `Repository "${repoName}" already exists. Switch to "Existing Repo" to push into it.`
+                : createRes.data.message || 'Could not create GitHub repository.';
+            failJob(msg, createRes.status);
+            return;
           }
-        );
-        if (blobRes.status >= 400 || !blobRes.data.sha) {
-          throw new Error(blobRes.data.message || `Failed to upload ${file.path}`);
+
+          targetOwner = createRes.data.owner?.login || currentUserLogin;
+          repoHtmlUrl = createRes.data.html_url || `https://github.com/${targetOwner}/${repoName}`;
+          defaultBranch = createRes.data.default_branch || 'main';
+        } else {
+          updateJob({ message: `Checking repository ${owner}/${repoName}...`, progress: 5 });
+          targetOwner = owner;
+          const repoInfo = await githubApiRequest<{
+            html_url?: string;
+            default_branch?: string;
+            message?: string;
+          }>(token, `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`);
+
+          if (repoInfo.status >= 400) {
+            failJob(
+              repoInfo.data.message || `Repository ${targetOwner}/${repoName} was not found.`,
+              repoInfo.status
+            );
+            return;
+          }
+          repoHtmlUrl = repoInfo.data.html_url || repoHtmlUrl;
+          defaultBranch = repoInfo.data.default_branch || branch;
         }
-        return {
-          path: file.path,
-          mode: '100644' as const,
-          type: 'blob' as const,
-          sha: blobRes.data.sha,
+
+        const repoBasePath = `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`;
+
+        // Locate or initialize branch ref
+        updateJob({ message: `Resolving branch "${branch}"...`, progress: 12 });
+        let parentCommitSha: string | null = null;
+        let branchExists = false;
+
+        const lookupBranchSha = async (
+          branchName: string
+        ): Promise<{ sha: string | null; empty: boolean }> => {
+          const refRes = await githubApiRequest<{
+            object?: { sha: string };
+            message?: string;
+          }>(token, `${repoBasePath}/git/ref/heads/${encodeURIComponent(branchName)}`);
+
+          if (refRes.status === 200 && refRes.data.object?.sha) {
+            return { sha: refRes.data.object.sha, empty: false };
+          }
+          if (refRes.status === 409) {
+            return { sha: null, empty: true };
+          }
+          return { sha: null, empty: false };
         };
-      });
 
-      // Create Git Tree
-      const treeRes = await githubApiRequest<{ sha?: string; message?: string }>(
-        token,
-        `${repoBasePath}/git/trees`,
-        {
+        if (mode === 'new') {
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const check = await lookupBranchSha(defaultBranch);
+            if (check.sha) {
+              parentCommitSha = check.sha;
+              if (defaultBranch === branch) branchExists = true;
+              break;
+            }
+            await sleep(500);
+          }
+        } else {
+          const targetCheck = await lookupBranchSha(branch);
+          if (targetCheck.sha) {
+            parentCommitSha = targetCheck.sha;
+            branchExists = true;
+          } else if (!targetCheck.empty && defaultBranch !== branch) {
+            const defaultCheck = await lookupBranchSha(defaultBranch);
+            if (defaultCheck.sha) {
+              parentCommitSha = defaultCheck.sha;
+            }
+          }
+        }
+
+        if (!parentCommitSha) {
+          updateJob({ message: 'Initializing empty repository...', progress: 18 });
+          const seedRes = await githubApiRequest<{
+            commit?: { sha: string };
+            message?: string;
+          }>(token, `${repoBasePath}/contents/README.md`, {
+            method: 'PUT',
+            body: {
+              message: 'Initialize repository',
+              content: Buffer.from(
+                `# ${repoName}\n\nSpriteForge 2D Sprite & 3D Voxel Studio\n`,
+                'utf8'
+              ).toString('base64'),
+              branch,
+            },
+          });
+
+          if (seedRes.status >= 400 || !seedRes.data.commit?.sha) {
+            failJob(
+              seedRes.data.message || 'Failed to initialize empty GitHub repository.',
+              seedRes.status >= 400 ? seedRes.status : 500
+            );
+            return;
+          }
+          parentCommitSha = seedRes.data.commit.sha;
+          branchExists = true;
+        }
+
+        const commitInfo = await githubApiRequest<{
+          tree?: { sha: string };
+          message?: string;
+        }>(token, `${repoBasePath}/git/commits/${parentCommitSha}`);
+
+        if (commitInfo.status >= 400 || !commitInfo.data.tree?.sha) {
+          failJob(
+            commitInfo.data.message || 'Failed to read base commit tree on GitHub.',
+            commitInfo.status >= 400 ? commitInfo.status : 502
+          );
+          return;
+        }
+        let currentTreeSha = commitInfo.data.tree.sha;
+
+        // Collect workspace files
+        updateJob({ message: 'Scanning workspace source files...', progress: 24 });
+        const workspaceFiles = collectWorkspaceFiles(ROOT_DIR, { includeWorkflows });
+        if (workspaceFiles.length === 0) {
+          failJob('No workspace source files were found to push.', 500);
+          return;
+        }
+
+        // Check existing recursive tree so unchanged files are skipped automatically
+        const existingShas = new Map<string, string>();
+        if (mode === 'existing') {
+          const existingTreeRes = await githubApiRequest<{
+            tree?: Array<{ path?: string; type?: string; sha?: string }>;
+            truncated?: boolean;
+          }>(token, `${repoBasePath}/git/trees/${currentTreeSha}?recursive=1`);
+          if (existingTreeRes.status === 200 && Array.isArray(existingTreeRes.data.tree)) {
+            for (const item of existingTreeRes.data.tree) {
+              if (item.type === 'blob' && item.path && item.sha) {
+                existingShas.set(item.path, item.sha);
+              }
+            }
+          }
+        }
+
+        const filesToPush = workspaceFiles.filter(
+          file => existingShas.get(file.path) !== file.gitBlobSha
+        );
+
+        if (filesToPush.length === 0) {
+          updateJob({
+            status: 'completed',
+            message: 'Repository is already up to date.',
+            progress: 100,
+            result: {
+              ok: true,
+              repoUrl: repoHtmlUrl,
+              commitUrl: `${repoHtmlUrl}/commit/${parentCommitSha}`,
+              branch,
+              fullName: `${targetOwner}/${repoName}`,
+              filesCount: workspaceFiles.length,
+              uploadedCount: 0,
+            },
+          });
+          return;
+        }
+
+        // Upload only binary/CRLF files via /git/blobs; UTF-8 text files go directly inside /git/trees
+        const binaryFiles = filesToPush.filter(file => file.textContent === null);
+        const textFiles = filesToPush.filter(file => file.textContent !== null);
+
+        type TreeInputEntry =
+          | { path: string; mode: '100644'; type: 'blob'; sha: string }
+          | { path: string; mode: '100644'; type: 'blob'; content: string };
+
+        const treeEntries: TreeInputEntry[] = [];
+
+        if (binaryFiles.length > 0) {
+          updateJob({
+            message: `Uploading ${binaryFiles.length} binary asset${binaryFiles.length === 1 ? '' : 's'}...`,
+            progress: 35,
+          });
+          const uploadedBinaries = await runInBatches(binaryFiles, 4, async file => {
+            const blobRes = await githubApiRequest<{ sha?: string; message?: string }>(
+              token,
+              `${repoBasePath}/git/blobs`,
+              {
+                method: 'POST',
+                body: {
+                  content: file.contentBase64,
+                  encoding: 'base64',
+                },
+              }
+            );
+            if (blobRes.status >= 400 || !blobRes.data.sha) {
+              throw new Error(blobRes.data.message || `Failed to upload ${file.path}`);
+            }
+            return {
+              path: file.path,
+              mode: '100644' as const,
+              type: 'blob' as const,
+              sha: blobRes.data.sha,
+            };
+          });
+          treeEntries.push(...uploadedBinaries);
+        }
+
+        for (const file of textFiles) {
+          treeEntries.push({
+            path: file.path,
+            mode: '100644',
+            type: 'blob',
+            content: file.textContent!,
+          });
+        }
+
+        // Chunk Git Trees calls (~1.2 MB payload cap per request) to stay well under GitHub API limits
+        const MAX_TREE_CHUNK_BYTES = 1_200_000;
+        const chunks: TreeInputEntry[][] = [];
+        let currentChunk: TreeInputEntry[] = [];
+        let currentBytes = 0;
+
+        for (const entry of treeEntries) {
+          const entryBytes = 'content' in entry ? Buffer.byteLength(entry.content, 'utf8') + entry.path.length + 64 : 160;
+          if (currentChunk.length > 0 && (currentBytes + entryBytes > MAX_TREE_CHUNK_BYTES || currentChunk.length >= 250)) {
+            chunks.push(currentChunk);
+            currentChunk = [];
+            currentBytes = 0;
+          }
+          currentChunk.push(entry);
+          currentBytes += entryBytes;
+        }
+        if (currentChunk.length > 0) {
+          chunks.push(currentChunk);
+        }
+
+        for (let i = 0; i < chunks.length; i++) {
+          const pct = 50 + Math.round(((i + 1) / chunks.length) * 32);
+          updateJob({
+            message:
+              chunks.length === 1
+                ? `Syncing ${filesToPush.length} files to GitHub tree...`
+                : `Syncing file batch ${i + 1} of ${chunks.length} (${filesToPush.length} files)...`,
+            progress: pct,
+          });
+
+          const treeRes = await githubApiRequest<{ sha?: string; message?: string }>(
+            token,
+            `${repoBasePath}/git/trees`,
+            {
+              method: 'POST',
+              timeoutMs: 35000,
+              body: {
+                base_tree: currentTreeSha,
+                tree: chunks[i],
+              },
+            }
+          );
+
+          if (treeRes.status >= 400 || !treeRes.data.sha) {
+            const rawMsg = treeRes.data.message || 'Failed to create GitHub commit tree.';
+            const workflowScopeIssue =
+              /workflow/i.test(rawMsg) && includeWorkflows;
+            failJob(
+              workflowScopeIssue
+                ? 'GitHub blocked pushing .github/workflows/* because your current GitHub sign-in needs workflow permission. Click "Reconnect GitHub (Allow Workflows)" or push without workflows.'
+                : rawMsg,
+              treeRes.status >= 400 ? treeRes.status : 502,
+              workflowScopeIssue
+            );
+            return;
+          }
+          currentTreeSha = treeRes.data.sha;
+        }
+
+        updateJob({ message: 'Creating commit...', progress: 88 });
+        const newCommitRes = await githubApiRequest<{
+          sha?: string;
+          html_url?: string;
+          message?: string;
+        }>(token, `${repoBasePath}/git/commits`, {
           method: 'POST',
           body: {
-            base_tree: baseTreeSha,
-            tree: blobEntries,
+            message: commitMessage,
+            tree: currentTreeSha,
+            parents: [parentCommitSha],
           },
-        }
-      );
-
-      if (treeRes.status >= 400 || !treeRes.data.sha) {
-        res.status(502).json({
-          error: treeRes.data.message || 'Failed to create GitHub commit tree.',
         });
-        return;
-      }
 
-      // Create Commit
-      const newCommitRes = await githubApiRequest<{
-        sha?: string;
-        html_url?: string;
-        message?: string;
-      }>(token, `${repoBasePath}/git/commits`, {
-        method: 'POST',
-        body: {
-          message: commitMessage,
-          tree: treeRes.data.sha,
-          parents: [parentCommitSha],
-        },
-      });
-
-      if (newCommitRes.status >= 400 || !newCommitRes.data.sha) {
-        res.status(502).json({
-          error: newCommitRes.data.message || 'Failed to create GitHub commit.',
-        });
-        return;
-      }
-
-      // Update or create target branch ref
-      if (branchExists) {
-        const updateRefRes = await githubApiRequest<{ message?: string }>(
-          token,
-          `${repoBasePath}/git/refs/heads/${encodeURIComponent(branch)}`,
-          {
-            method: 'PATCH',
-            body: {
-              sha: newCommitRes.data.sha,
-              force: false,
-            },
-          }
-        );
-        if (updateRefRes.status >= 400) {
-          res.status(updateRefRes.status).json({
-            error: updateRefRes.data.message || `Failed to update branch "${branch}".`,
-          });
+        if (newCommitRes.status >= 400 || !newCommitRes.data.sha) {
+          const rawMsg = newCommitRes.data.message || 'Failed to create GitHub commit.';
+          const workflowScopeIssue = /workflow/i.test(rawMsg) && includeWorkflows;
+          failJob(rawMsg, newCommitRes.status >= 400 ? newCommitRes.status : 502, workflowScopeIssue);
           return;
         }
-      } else {
-        const createRefRes = await githubApiRequest<{ message?: string }>(
-          token,
-          `${repoBasePath}/git/refs`,
-          {
-            method: 'POST',
-            body: {
-              ref: `refs/heads/${branch}`,
-              sha: newCommitRes.data.sha,
-            },
-          }
-        );
-        if (createRefRes.status >= 400) {
-          res.status(createRefRes.status).json({
-            error: createRefRes.data.message || `Failed to create branch "${branch}".`,
-          });
-          return;
-        }
-      }
 
-      res.json({
-        ok: true,
-        repoUrl: repoHtmlUrl,
-        commitUrl:
-          newCommitRes.data.html_url || `${repoHtmlUrl}/commit/${newCommitRes.data.sha}`,
-        branch,
-        fullName: `${targetOwner}/${repoName}`,
-        filesCount: workspaceFiles.length,
-      });
-    } catch (err) {
-      console.error('GitHub push failed:', err);
-      const message = err instanceof Error ? err.message : 'Unexpected error while pushing to GitHub.';
-      res.status(500).json({ error: message });
-    }
+        updateJob({ message: `Updating branch "${branch}"...`, progress: 95 });
+        if (branchExists) {
+          const updateRefRes = await githubApiRequest<{ message?: string }>(
+            token,
+            `${repoBasePath}/git/refs/heads/${encodeURIComponent(branch)}`,
+            {
+              method: 'PATCH',
+              body: {
+                sha: newCommitRes.data.sha,
+                force: false,
+              },
+            }
+          );
+          if (updateRefRes.status >= 400) {
+            const rawMsg = updateRefRes.data.message || `Failed to update branch "${branch}".`;
+            const workflowScopeIssue = /workflow/i.test(rawMsg) && includeWorkflows;
+            failJob(
+              workflowScopeIssue
+                ? 'GitHub rejected updating .github/workflows/* without workflow permission. Reconnect GitHub to grant workflow access, or uncheck workflow files.'
+                : rawMsg,
+              updateRefRes.status,
+              workflowScopeIssue
+            );
+            return;
+          }
+        } else {
+          const createRefRes = await githubApiRequest<{ message?: string }>(
+            token,
+            `${repoBasePath}/git/refs`,
+            {
+              method: 'POST',
+              body: {
+                ref: `refs/heads/${branch}`,
+                sha: newCommitRes.data.sha,
+              },
+            }
+          );
+          if (createRefRes.status >= 400) {
+            const rawMsg = createRefRes.data.message || `Failed to create branch "${branch}".`;
+            const workflowScopeIssue = /workflow/i.test(rawMsg) && includeWorkflows;
+            failJob(
+              workflowScopeIssue
+                ? 'GitHub rejected creating .github/workflows/* without workflow permission. Reconnect GitHub to grant workflow access, or uncheck workflow files.'
+                : rawMsg,
+              createRefRes.status,
+              workflowScopeIssue
+            );
+            return;
+          }
+        }
+
+        updateJob({
+          status: 'completed',
+          message: `Pushed ${filesToPush.length} files to ${targetOwner}/${repoName}`,
+          progress: 100,
+          result: {
+            ok: true,
+            repoUrl: repoHtmlUrl,
+            commitUrl:
+              newCommitRes.data.html_url || `${repoHtmlUrl}/commit/${newCommitRes.data.sha}`,
+            branch,
+            fullName: `${targetOwner}/${repoName}`,
+            filesCount: workspaceFiles.length,
+            uploadedCount: filesToPush.length,
+          },
+        });
+      } catch (err) {
+        console.error('GitHub push failed:', err);
+        const message =
+          err instanceof Error ? err.message : 'Unexpected error while pushing to GitHub.';
+        failJob(message, 500);
+      }
+    })();
+
+    res.status(202).json({ ok: true, jobId });
   });
 
   // Mount Vite dev middleware or production static assets

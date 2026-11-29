@@ -51,6 +51,33 @@ async function buildProjectZipBuffer(rootDir: string): Promise<Buffer> {
   });
 }
 
+async function buildNativeAndroidZipBuffer(rootDir: string): Promise<Buffer> {
+  const zip = new JSZip();
+  const androidRoot = path.join(rootDir, 'android-native');
+
+  const walkDir = (currentDir: string, relBase: string) => {
+    if (!fs.existsSync(currentDir)) return;
+    const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (entry.name === '.gradle' || entry.name === 'build') continue;
+        const nextRel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        walkDir(path.join(currentDir, entry.name), nextRel);
+      } else if (entry.isFile()) {
+        const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+        zip.file(relPath, fs.readFileSync(path.join(currentDir, entry.name)));
+      }
+    }
+  };
+
+  walkDir(androidRoot, '');
+  return zip.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+}
+
 function spriteforgeSourceZipPlugin(): Plugin {
   const rootDir = __dirname;
   return {
@@ -69,13 +96,34 @@ function spriteforgeSourceZipPlugin(): Plugin {
           next(err);
         }
       });
+
+      server.middlewares.use('/spriteforge-android-native.zip', async (_req, res, next) => {
+        try {
+          const buffer = await buildNativeAndroidZipBuffer(rootDir);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/zip');
+          res.setHeader('Content-Disposition', 'attachment; filename="spriteforge-android-native.zip"');
+          res.setHeader('Content-Length', String(buffer.length));
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(buffer);
+        } catch (err) {
+          next(err);
+        }
+      });
     },
     async generateBundle() {
-      const buffer = await buildProjectZipBuffer(rootDir);
+      const fullBuffer = await buildProjectZipBuffer(rootDir);
       this.emitFile({
         type: 'asset',
         fileName: 'spriteforge-project.zip',
-        source: buffer,
+        source: fullBuffer,
+      });
+
+      const nativeBuffer = await buildNativeAndroidZipBuffer(rootDir);
+      this.emitFile({
+        type: 'asset',
+        fileName: 'spriteforge-android-native.zip',
+        source: nativeBuffer,
       });
     },
   };

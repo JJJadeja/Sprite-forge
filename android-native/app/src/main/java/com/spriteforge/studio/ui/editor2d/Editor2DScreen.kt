@@ -1,0 +1,3192 @@
+package com.spriteforge.studio.ui.editor2d
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.BorderOuter
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Exposure
+import androidx.compose.material.icons.filled.FilterBAndW
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Gif
+import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MergeType
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.spriteforge.studio.data.local.CanvasBackgroundStyle
+import com.spriteforge.studio.domain.model.BayerPattern
+import com.spriteforge.studio.domain.model.BuiltInPalettes
+import com.spriteforge.studio.domain.model.BuiltInSkinSwap
+import com.spriteforge.studio.domain.model.CanvasAnchor
+import com.spriteforge.studio.domain.model.CanvasTool
+import com.spriteforge.studio.domain.model.EngineExportFormat
+import com.spriteforge.studio.domain.model.EngineExportProfile
+import com.spriteforge.studio.domain.model.FrameBoxKind
+import com.spriteforge.studio.domain.model.HueShiftRampGenerator
+import com.spriteforge.studio.domain.model.LayerBlendMode
+import com.spriteforge.studio.domain.model.PaletteTools
+import com.spriteforge.studio.domain.model.ShadeDirection
+import com.spriteforge.studio.domain.model.SpriteExportScale
+import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
+import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
+import com.spriteforge.studio.engine.canvas2d.SmearDirection
+import com.spriteforge.studio.ui.navigation.StudioModeBar
+import com.spriteforge.studio.ui.navigation.StudioRoutes
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Editor2DScreen(
+    onSwitchMode: (String) -> Unit,
+    vm: Editor2DViewModel = viewModel()
+) {
+    val state by vm.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showPaletteDrawer by remember { mutableStateOf(false) }
+    var timelineExpanded by remember { mutableStateOf(true) }
+    var showLayersSheet by remember { mutableStateOf(false) }
+    var showOnionSkinSheet by remember { mutableStateOf(false) }
+    var showProjectsSheet by remember { mutableStateOf(false) }
+    var showPreferencesSheet by remember { mutableStateOf(false) }
+    var showReferenceSheet by remember { mutableStateOf(false) }
+    var showResizeSheet by remember { mutableStateOf(false) }
+    var showSheetInspector by remember { mutableStateOf(false) }
+    var showPaletteToolsSheet by remember { mutableStateOf(false) }
+    var showCleanupFxSheet by remember { mutableStateOf(false) }
+    var showProceduralGenSheet by remember { mutableStateOf(false) }
+    var showRigBoundsSheet by remember { mutableStateOf(false) }
+    var showCustomRotDialog by remember { mutableStateOf(false) }
+    var showTilePreviewDialog by remember { mutableStateOf(false) }
+    var showGesturesDialog by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(false) }
+    var showFrameTagDialog by remember { mutableStateOf(false) }
+    var renameLayerTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var exportLayerTargetIndex by remember { mutableIntStateOf(0) }
+    var exportIncludeNormalMap by remember { mutableStateOf(true) }
+    var exportIncludeSkinVariants by remember { mutableStateOf(false) }
+    var exportGifTagId by remember { mutableStateOf<String?>(null) }
+
+    val exportZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportProjectBundle(
+                destUri = uri,
+                includeNormalMap = exportIncludeNormalMap,
+                includeSkinVariants = exportIncludeSkinVariants
+            )
+        }
+    }
+
+    val exportGifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/gif")
+    ) { uri ->
+        if (uri != null) vm.exportAnimatedGif(uri, tagId = exportGifTagId)
+    }
+
+    val exportStripLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) vm.exportSpriteStripPng(uri)
+    }
+
+    val exportLayerPngLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) vm.exportLayerWithDither(exportLayerTargetIndex, uri)
+    }
+
+    val importProjectLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.importProjectFromUri(uri)
+    }
+
+    val importPaletteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.importPaletteFromUri(uri)
+    }
+
+    val importReferenceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.loadReferenceImage(uri)
+    }
+
+    val importSpriteSheetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.loadSpriteSheetForSlicing(uri)
+    }
+
+    LaunchedEffect(state.statusBanner) {
+        val msg = state.statusBanner ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        vm.clearStatusBanner()
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    title = {
+                        Column(
+                            modifier = Modifier.clickable {
+                                vm.refreshSavedProjects()
+                                showProjectsSheet = true
+                            }
+                        ) {
+                            Text(
+                                text = state.project.name,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${state.project.width}x${state.project.height} · Sym: ${state.symmetry.name} · ${state.brushSize}px",
+                                fontSize = 11.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = vm::undo, enabled = state.canUndo) {
+                            Icon(Icons.Default.Undo, contentDescription = "Undo")
+                        }
+                        IconButton(onClick = vm::redo, enabled = state.canRedo) {
+                            Icon(Icons.Default.Redo, contentDescription = "Redo")
+                        }
+                        IconButton(onClick = { showLayersSheet = true }) {
+                            Icon(Icons.Default.Layers, contentDescription = "Layers")
+                        }
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Studio Menu")
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Projects & New Canvas") },
+                                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.refreshSavedProjects()
+                                        showProjectsSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Extrude Frame to 3D") },
+                                    leadingIcon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (vm.extrudeActiveFrameTo3D()) {
+                                            onSwitchMode(StudioRoutes.MODEL_3D)
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (state.showGrid) "Hide Pixel Grid" else "Show Pixel Grid") },
+                                    leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.toggleGrid()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (state.tileModeEnabled) "Tile Wrap 3×3 (On)" else "Tile Wrap 3×3"
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.toggleTileMode()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Live 3×3 Tile Preview") },
+                                    leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showTilePreviewDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (state.showCenterGuides) "Hide Center Crosshair" else "Show Center Crosshair"
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.toggleCenterGuides()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Pivot, Sockets & Hitboxes") },
+                                    leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showRigBoundsSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (state.referenceBitmap != null) "Reference Trace Overlay (Active)"
+                                            else "Reference Trace Overlay"
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Wallpaper, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showReferenceSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import & Slice PNG Sheet") },
+                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        importSpriteSheetLauncher.launch(arrayOf("image/*"))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Resize & Trim Canvas") },
+                                    leadingIcon = { Icon(Icons.Default.Crop, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showResizeSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export Preview & Timing") },
+                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showSheetInspector = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Shading & Cleanup FX") },
+                                    leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showCleanupFxSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Motion & VFX Generator") },
+                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showProceduralGenSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Color Replace & Palette Sort") },
+                                    leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPaletteToolsSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("1px Pixel Outline") },
+                                    leadingIcon = { Icon(Icons.Default.BorderOuter, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.applyPixelOutline(useActiveColor = false)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Snap Layer to Palette") },
+                                    leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.remapLayerToPalette()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Reset Canvas Zoom") },
+                                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.requestResetZoom()
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Import .sforge / ZIP") },
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        importProjectLauncher.launch(arrayOf("*/*"))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export ZIP (${state.exportFormat.label})") },
+                                    leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        exportZipLauncher.launch("${state.project.name}.zip")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export Animated GIF") },
+                                    leadingIcon = { Icon(Icons.Default.Gif, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        exportGifLauncher.launch("${state.project.name}.gif")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export Sprite Strip PNG") },
+                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        exportStripLauncher.launch("${state.project.name}_strip.png")
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Studio Preferences") },
+                                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPreferencesSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Touch Gestures Guide") },
+                                    leadingIcon = { Icon(Icons.Default.HelpOutline, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showGesturesDialog = true
+                                    }
+                                )
+                            }
+                        }
+                    }
+                )
+                StudioModeBar(
+                    activeRoute = StudioRoutes.EDITOR_2D,
+                    onSelectMode = onSwitchMode
+                )
+            }
+        },
+        bottomBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(color = Color(0xFF0B1220)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable { showColorPicker = true }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(state.activeColor))
+                                        .border(1.5.dp, Color.White, CircleShape)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ColorLens,
+                                    contentDescription = "Open HSV Color Picker",
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                reverseLayout = state.preferences.leftHandedLayout,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                items(state.project.palette) { colorInt ->
+                                    val isSelected = colorInt == state.activeColor
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(colorInt))
+                                            .border(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) Color.White else Color(0xFF334155),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { vm.selectColor(colorInt) }
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { showPaletteDrawer = !showPaletteDrawer },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showPaletteDrawer) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                    contentDescription = "Toggle Palette Presets",
+                                    tint = Color(0xFFCBD5E1),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = showPaletteDrawer,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            val activeRamp = remember(state.activeColor) {
+                                HueShiftRampGenerator.generateHueShiftedRamp(state.activeColor)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Ramp:",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        items(activeRamp) { rampColor ->
+                                            val isPicked = rampColor == state.activeColor
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(rampColor))
+                                                    .border(
+                                                        width = if (isPicked) 2.dp else 1.dp,
+                                                        color = if (isPicked) Color.White else Color(0xFF334155),
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable { vm.selectColor(rampColor) }
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { vm.addRampToPalette(activeRamp) }
+                                    ) {
+                                        Text("+ Ramp", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { showCleanupFxSheet = true },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            },
+                                            label = { Text("Cleanup FX", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { showPaletteToolsSheet = true },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            },
+                                            label = { Text("Replace / Sort", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { showColorPicker = true },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.ColorLens, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            },
+                                            label = { Text("HSV / Hex", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    items(BuiltInPalettes.ALL) { preset ->
+                                        FilterChip(
+                                            selected = state.project.palette == preset.colors,
+                                            onClick = { vm.applyBuiltInPalette(preset) },
+                                            label = { Text(preset.name, fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { importPaletteLauncher.launch(arrayOf("*/*")) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            },
+                                            label = { Text(".hex / .gpl", fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.activeTool == CanvasTool.STAMP,
+                    enter = expandVertically(),
+                    exit = shrinkVertically()
+                ) {
+                    Surface(color = Color(0xFF0F172A)) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item {
+                                Text(
+                                    text = "Stamp:",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF38BDF8)
+                                )
+                            }
+                            items(BuiltInPixelStamp.entries) { preset ->
+                                FilterChip(
+                                    selected = state.activeStampLabel == preset.label,
+                                    onClick = { vm.selectBuiltInStamp(preset) },
+                                    label = { Text(preset.label, fontSize = 11.sp) }
+                                )
+                            }
+                            if (state.hasCustomStamp) {
+                                item {
+                                    FilterChip(
+                                        selected = state.activeStampLabel.startsWith("Custom"),
+                                        onClick = vm::activateCustomStamp,
+                                        label = { Text(state.activeStampLabel, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.Category, "From Canvas", true, vm::saveSelectionAsStamp)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.Flip, "Flip H", true, vm::flipStampHorizontal)
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.selectionRect != null || state.hasClipboard || state.activeTool == CanvasTool.SELECT,
+                    enter = expandVertically(),
+                    exit = shrinkVertically()
+                ) {
+                    Surface(color = Color(0xFF0F172A)) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            state.selectionRect?.let { sel ->
+                                item {
+                                    Text(
+                                        text = "${sel.width}×${sel.height}",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF38BDF8),
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                            if (state.isFloatingSelection) {
+                                item {
+                                    SelectionActionChip(Icons.Default.Check, "Commit", true, vm::commitFloatingSelection)
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.ContentCopy, "Copy", true, vm::copySelection)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.ContentCut, "Cut", true, vm::cutSelection)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.ContentPaste, "Paste", state.hasClipboard, vm::pasteClipboard)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.Category, "Save Stamp", true, vm::saveSelectionAsStamp)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.BorderOuter, "1px Outline", true) {
+                                    vm.applyPixelOutline(useActiveColor = false)
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.Palette, "Snap Palette", true, vm::remapLayerToPalette)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.Flip, "Flip H", true, vm::flipSelectionHorizontal)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.Flip, "Flip V", true, vm::flipSelectionVertical)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.RotateRight, "Rot 90°", true, vm::rotateSelection90Cw)
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.RotateRight, "-45°", true) {
+                                    vm.rotateSelectionRotSprite(-45f)
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.RotateRight, "-15°", true) {
+                                    vm.rotateSelectionRotSprite(-15f)
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.RotateRight, "+15°", true) {
+                                    vm.rotateSelectionRotSprite(15f)
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.RotateRight, "+45°", true) {
+                                    vm.rotateSelectionRotSprite(45f)
+                                }
+                            }
+                            item {
+                                SelectionActionChip(Icons.Default.RotateRight, "Angle…", true) {
+                                    showCustomRotDialog = true
+                                }
+                            }
+                            if (state.selectionRect != null) {
+                                item {
+                                    SelectionActionChip(Icons.Default.Close, "Clear", true, vm::clearSelection)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        reverseLayout = state.preferences.leftHandedLayout,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL) {
+                                vm.selectTool(CanvasTool.PENCIL)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.Gradient, "Dither", state.activeTool == CanvasTool.DITHER) {
+                                vm.selectTool(CanvasTool.DITHER)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.Exposure, "Shade", state.activeTool == CanvasTool.SHADE) {
+                                vm.selectTool(CanvasTool.SHADE)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.Category, "Stamp", state.activeTool == CanvasTool.STAMP) {
+                                vm.selectTool(CanvasTool.STAMP)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER) {
+                                vm.selectTool(CanvasTool.ERASER)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.ShowChart, "Line", state.activeTool == CanvasTool.LINE) {
+                                vm.selectTool(CanvasTool.LINE)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.CropSquare, "Rect", state.activeTool == CanvasTool.RECT) {
+                                vm.selectTool(CanvasTool.RECT)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.RadioButtonUnchecked, "Circle", state.activeTool == CanvasTool.CIRCLE) {
+                                vm.selectTool(CanvasTool.CIRCLE)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET) {
+                                vm.selectTool(CanvasTool.BUCKET)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER) {
+                                vm.selectTool(CanvasTool.EYEDROPPER)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT) {
+                                vm.selectTool(CanvasTool.SELECT)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE) {
+                                vm.selectTool(CanvasTool.MOVE)
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.Flip, "Sym", state.symmetry.name != "NONE") {
+                                vm.cycleSymmetry()
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.GridView, "Tile", state.tileModeEnabled) {
+                                vm.toggleTileMode()
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.Wallpaper, "Trace", state.referenceBitmap != null && state.referenceVisible) {
+                                showReferenceSheet = true
+                            }
+                        }
+                        item {
+                            ToolButton(Icons.Default.FilterBAndW, "Values", state.valueCheckGrayscale) {
+                                vm.toggleValueCheckGrayscale()
+                            }
+                        }
+                        if (state.activeTool == CanvasTool.PENCIL || state.activeTool == CanvasTool.ERASER) {
+                            item {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (state.pixelPerfectEnabled) Color(0xFF0EA5E9).copy(alpha = 0.25f) else Color(0xFF1E293B))
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                                        .clickable(onClick = vm::togglePixelPerfect)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.pixelPerfectEnabled) "On" else "Off",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (state.pixelPerfectEnabled) Color(0xFF38BDF8) else Color(0xFFCBD5E1)
+                                    )
+                                    Text(
+                                        text = "Px-Perf",
+                                        fontSize = 9.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                            }
+                        }
+                        if (state.activeTool == CanvasTool.SHADE) {
+                            item {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (state.shadeDirection == ShadeDirection.LIGHTEN) Color(0xFFF59E0B).copy(alpha = 0.25f)
+                                            else Color(0xFF6366F1).copy(alpha = 0.25f)
+                                        )
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                                        .clickable(onClick = vm::toggleShadeDirection)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.shadeDirection == ShadeDirection.LIGHTEN) "Light+" else "Dark-",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (state.shadeDirection == ShadeDirection.LIGHTEN) Color(0xFFFCD34D) else Color(0xFFA5B4FC)
+                                    )
+                                    Text(
+                                        text = "Tone",
+                                        fontSize = 9.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                            }
+                        }
+                        if (state.activeTool == CanvasTool.RECT || state.activeTool == CanvasTool.CIRCLE) {
+                            item {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (state.shapeFilled) Color(0xFF0EA5E9).copy(alpha = 0.25f) else Color(0xFF1E293B))
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                                        .clickable(onClick = vm::toggleShapeFilled)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.shapeFilled) "Solid" else "Line",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (state.shapeFilled) Color(0xFF38BDF8) else Color(0xFFCBD5E1)
+                                    )
+                                    Text(
+                                        text = "Shape",
+                                        fontSize = 9.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                                    .clickable(onClick = vm::cycleBrushSize)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "${state.brushSize}px",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8)
+                                )
+                                Text(
+                                    text = "Size",
+                                    fontSize = 9.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                TimelineBar(
+                    frames = state.project.frames,
+                    frameThumbnails = state.frameThumbnails,
+                    frameTags = state.project.frameTags,
+                    activeLoopTagId = state.activeLoopTagId,
+                    revisionTick = state.revisionTick,
+                    currentFrameIndex = state.activeFrameIndex,
+                    fps = state.project.fps,
+                    loopMode = state.project.loopMode,
+                    isPlaying = state.isPlaying,
+                    onionSkinEnabled = state.onionSkinEnabled,
+                    expanded = timelineExpanded,
+                    onToggleExpanded = { timelineExpanded = !timelineExpanded },
+                    onCycleLoopMode = vm::cycleLoopMode,
+                    onSelectFrame = vm::selectFrame,
+                    onAddFrame = vm::addFrame,
+                    onDuplicateFrame = { vm.duplicateFrame() },
+                    onDeleteFrame = { vm.deleteFrame() },
+                    onSelectFrameTag = vm::selectFrameTag,
+                    onDeleteFrameTag = vm::deleteFrameTag,
+                    onOpenTagDialog = { showFrameTagDialog = true },
+                    onOpenTimingInspector = { showSheetInspector = true },
+                    onTogglePlay = vm::togglePlay,
+                    onToggleOnionSkin = vm::toggleOnionSkin,
+                    onOpenOnionSkinSettings = { showOnionSkinSheet = true },
+                    onChangeFps = vm::changeFps
+                )
+            }
+        }
+    ) { innerPadding ->
+        val activeFrame = state.project.frames.getOrNull(state.activeFrameIndex)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            PixelEditorCanvas(
+                compositeBitmap = state.compositeBitmap,
+                onionPrevBitmap = state.onionPrevBitmap,
+                onionNextBitmap = state.onionNextBitmap,
+                onionBackwardGhosts = state.onionBackwardGhosts,
+                onionForwardGhosts = state.onionForwardGhosts,
+                previewIndices = state.previewIndices,
+                previewColorArgb = state.activeColor,
+                selectionRect = state.selectionRect,
+                floatingSelectionBitmap = state.floatingSelectionBitmap,
+                cursorHudLabel = state.cursorHudLabel,
+                canvasWidth = state.project.width,
+                canvasHeight = state.project.height,
+                revisionTick = state.revisionTick,
+                resetZoomToken = state.resetZoomToken,
+                showGrid = state.showGrid,
+                gridOpacity = state.preferences.gridOpacity,
+                backgroundStyle = state.preferences.canvasBackground,
+                hapticsEnabled = state.preferences.hapticsEnabled,
+                twoFingerUndoEnabled = state.preferences.twoFingerUndoEnabled,
+                showCoordsHud = state.preferences.showPixelCoordsHud,
+                tileModeEnabled = state.tileModeEnabled,
+                showCenterGuides = state.showCenterGuides,
+                showBoundsOverlay = state.showBoundsOverlay,
+                activeFramePivot = activeFrame?.let { f ->
+                    if (f.pivotX != null && f.pivotY != null) f.pivotX to f.pivotY else null
+                },
+                activeFrameBoxes = activeFrame?.boxes ?: emptyList(),
+                activeFrameSockets = activeFrame?.sockets ?: emptyList(),
+                leftHandedLayout = state.preferences.leftHandedLayout,
+                referenceBitmap = state.referenceBitmap,
+                referenceOpacity = state.referenceOpacity,
+                referenceVisible = state.referenceVisible,
+                referenceScale = state.referenceScale,
+                referenceOffsetX = state.referenceOffsetX,
+                referenceOffsetY = state.referenceOffsetY,
+                valueCheckGrayscale = state.valueCheckGrayscale,
+                onStrokeStart = vm::onStrokeStart,
+                onStrokeMove = vm::onStrokeMove,
+                onStrokeEnd = vm::onStrokeEnd,
+                onTwoFingerUndo = vm::undo
+            )
+        }
+    }
+
+    if (showColorPicker) {
+        ColorPickerDialog(
+            initialColorArgb = state.activeColor,
+            onDismiss = { showColorPicker = false },
+            onSelectColor = vm::selectColor,
+            onAddToPalette = vm::addColorToPalette,
+            onAddRampToPalette = vm::addRampToPalette
+        )
+    }
+
+    if (showLayersSheet) {
+        val currentFrame = state.project.frames.getOrNull(state.activeFrameIndex)
+        ModalBottomSheet(onDismissRequest = { showLayersSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Layers (${currentFrame?.layers?.size ?: 0})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    TextButton(onClick = vm::addLayer) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(" Add Layer")
+                    }
+                }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val layers = currentFrame?.layers ?: emptyList()
+                    itemsIndexed(layers) { index, layer ->
+                        val selected = index == state.activeLayerIndex
+                        Surface(
+                            color = if (selected) Color(0xFF1E293B) else Color(0xFF0F172A),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.selectLayer(index) }
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clickable {
+                                            renameLayerTarget = index to layer.name
+                                        }
+                                    ) {
+                                        Text(layer.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        if (layer.alphaLocked) {
+                                            Icon(
+                                                Icons.Default.Lock,
+                                                contentDescription = "Alpha Locked",
+                                                tint = Color(0xFFF59E0B),
+                                                modifier = Modifier
+                                                    .padding(start = 5.dp)
+                                                    .size(13.dp)
+                                            )
+                                        }
+                                        if (layer.blendMode != LayerBlendMode.NORMAL) {
+                                            Text(
+                                                text = layer.blendMode.label,
+                                                fontSize = 9.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = Color(0xFF38BDF8),
+                                                modifier = Modifier
+                                                    .padding(start = 5.dp)
+                                                    .background(Color(0xFF0B1220), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Rename Layer",
+                                            tint = Color(0xFF64748B),
+                                            modifier = Modifier
+                                                .padding(start = 4.dp)
+                                                .size(13.dp)
+                                        )
+                                    }
+                                    Row {
+                                        IconButton(onClick = { vm.toggleLayerAlphaLock(index) }, modifier = Modifier.size(32.dp)) {
+                                            Icon(
+                                                imageVector = if (layer.alphaLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                                contentDescription = "Toggle Alpha Lock",
+                                                tint = if (layer.alphaLocked) Color(0xFFF59E0B) else Color(0xFF64748B),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        if (index < layers.lastIndex) {
+                                            IconButton(onClick = { vm.moveLayerUp(index) }, modifier = Modifier.size(32.dp)) {
+                                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        if (index > 0) {
+                                            IconButton(onClick = { vm.moveLayerDown(index) }, modifier = Modifier.size(32.dp)) {
+                                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(16.dp))
+                                            }
+                                            IconButton(onClick = { vm.mergeLayerDown(index) }, modifier = Modifier.size(32.dp)) {
+                                                Icon(Icons.Default.MergeType, contentDescription = "Merge Down", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        IconButton(onClick = { vm.toggleLayerVisibility(index) }, modifier = Modifier.size(32.dp)) {
+                                            Icon(
+                                                imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                                contentDescription = "Toggle Visibility",
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                        if (layers.size > 1) {
+                                            IconButton(onClick = { vm.deleteLayer(index) }, modifier = Modifier.size(32.dp)) {
+                                                Icon(
+                                                    Icons.Default.DeleteOutline,
+                                                    contentDescription = "Delete Layer",
+                                                    tint = Color(0xFFF87171),
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Slider(
+                                    value = layer.opacity,
+                                    onValueChange = { vm.setLayerOpacity(index, it) },
+                                    valueRange = 0f..1f
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    item {
+                                        FilterChip(
+                                            selected = layer.alphaLocked,
+                                            onClick = { vm.toggleLayerAlphaLock(index) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (layer.alphaLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            },
+                                            label = { Text("Alpha Lock", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    items(LayerBlendMode.entries) { mode ->
+                                        FilterChip(
+                                            selected = layer.blendMode == mode,
+                                            onClick = { vm.setLayerBlendMode(index, mode) },
+                                            label = { Text(mode.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Bayer Matrix (Export Dither)",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = { vm.cycleLayerBayerPattern(index) }) {
+                                            Text("Cycle", fontSize = 11.sp)
+                                        }
+                                        if (layer.bayerPattern != BayerPattern.NONE) {
+                                            TextButton(onClick = { vm.bakeLayerDithering(index) }) {
+                                                Text("Bake", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                exportLayerTargetIndex = index
+                                                exportLayerPngLauncher.launch("${layer.name.replace(" ", "_")}.png")
+                                            }
+                                        ) {
+                                            Text("Export PNG", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(BayerPattern.entries) { pattern ->
+                                        FilterChip(
+                                            selected = layer.bayerPattern == pattern,
+                                            onClick = { vm.setLayerBayerPattern(index, pattern) },
+                                            label = { Text(pattern.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                                val ditherIntensity = (layer.bayerSpread / 96f).coerceIn(0f, 1f)
+                                Text(
+                                    text = "Dithering Intensity: ${(ditherIntensity * 100f).roundToInt()}%",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF94A3B8),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                                Slider(
+                                    value = ditherIntensity,
+                                    onValueChange = { vm.setLayerBayerIntensity(index, it) },
+                                    valueRange = 0f..1f
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    renameLayerTarget?.let { (idx, existingName) ->
+        var editedName by remember(idx, existingName) { mutableStateOf(existingName) }
+        AlertDialog(
+            onDismissRequest = { renameLayerTarget = null },
+            title = { Text("Rename Layer", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    singleLine = true,
+                    label = { Text("Layer Name") }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { renameLayerTarget = null }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.renameLayer(idx, editedName)
+                        renameLayerTarget = null
+                    }
+                ) {
+                    Text("Save")
+                }
+            }
+        )
+    }
+
+    if (showOnionSkinSheet) {
+        val onion = state.onionSkinSettings
+        ModalBottomSheet(onDismissRequest = { showOnionSkinSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Onion Skin Settings", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    FilterChip(
+                        selected = onion.enabled,
+                        onClick = vm::toggleOnionSkin,
+                        label = { Text(if (onion.enabled) "Active" else "Off") }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Multi-Color Ghost Tints", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("Cyan backward · Emerald forward", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    }
+                    FilterChip(
+                        selected = onion.tintColorsEnabled,
+                        onClick = vm::toggleOnionTintColors,
+                        label = { Text(if (onion.tintColorsEnabled) "Tinted" else "Natural") }
+                    )
+                }
+
+                Text(
+                    text = "Backward Opacity: ${(onion.backwardOpacity * 100f).roundToInt()}%",
+                    fontSize = 12.sp,
+                    color = Color(0xFF94A3B8)
+                )
+                Slider(
+                    value = onion.backwardOpacity,
+                    onValueChange = vm::setBackwardOnionOpacity,
+                    valueRange = 0f..1f
+                )
+                Text("Backward Frame Range", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items((0..5).toList()) { count ->
+                        FilterChip(
+                            selected = onion.backwardFrameRange == count,
+                            onClick = { vm.setBackwardOnionRange(count) },
+                            label = { Text(if (count == 0) "Off" else "-$count") }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Forward Opacity: ${(onion.forwardOpacity * 100f).roundToInt()}%",
+                    fontSize = 12.sp,
+                    color = Color(0xFF94A3B8)
+                )
+                Slider(
+                    value = onion.forwardOpacity,
+                    onValueChange = vm::setForwardOnionOpacity,
+                    valueRange = 0f..1f
+                )
+                Text("Forward Frame Range", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items((0..5).toList()) { count ->
+                        FilterChip(
+                            selected = onion.forwardFrameRange == count,
+                            onClick = { vm.setForwardOnionRange(count) },
+                            label = { Text(if (count == 0) "Off" else "+$count") }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFrameTagDialog) {
+        val lastFrameIdx = state.project.frames.lastIndex.coerceAtLeast(0)
+        val clipPresets = remember { listOf("Idle", "Run", "Attack", "Jump", "Hit") }
+        val clipColors = remember {
+            listOf(0xFF38BDF8L, 0xFF34D399L, 0xFFF59E0BL, 0xFFF472B6L, 0xFFA78BFAL)
+        }
+        var tagName by remember { mutableStateOf("Idle") }
+        var fromIdx by remember(lastFrameIdx, state.activeFrameIndex) {
+            mutableIntStateOf(state.activeFrameIndex.coerceIn(0, lastFrameIdx))
+        }
+        var toIdx by remember(lastFrameIdx, state.activeFrameIndex) {
+            mutableIntStateOf(lastFrameIdx)
+        }
+        var pickedColorHex by remember { mutableStateOf(0xFF38BDF8L) }
+
+        AlertDialog(
+            onDismissRequest = { showFrameTagDialog = false },
+            title = { Text("Tag Animation Clip", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(clipPresets) { preset ->
+                            FilterChip(
+                                selected = tagName.equals(preset, ignoreCase = true),
+                                onClick = { tagName = preset },
+                                label = { Text(preset, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = tagName,
+                        onValueChange = { tagName = it },
+                        singleLine = true,
+                        label = { Text("Clip Name (Idle, Run, Attack...)") }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("From Frame", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "−",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable {
+                                        fromIdx = (fromIdx - 1).coerceAtLeast(0)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                text = "F${fromIdx + 1}",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8)
+                            )
+                            Text(
+                                text = "+",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable {
+                                        fromIdx = (fromIdx + 1).coerceAtMost(lastFrameIdx)
+                                        if (toIdx < fromIdx) toIdx = fromIdx
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("To Frame", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "−",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable {
+                                        toIdx = (toIdx - 1).coerceAtLeast(fromIdx)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                text = "F${toIdx + 1}",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8)
+                            )
+                            Text(
+                                text = "+",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable {
+                                        toIdx = (toIdx + 1).coerceAtMost(lastFrameIdx)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        clipColors.forEach { hex ->
+                            val selected = pickedColorHex == hex
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex.toInt()))
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) Color.White else Color(0xFF334155),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { pickedColorHex = hex }
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFrameTagDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.addFrameTag(
+                            name = tagName,
+                            fromFrame = fromIdx,
+                            toFrame = toIdx,
+                            colorHex = pickedColorHex
+                        )
+                        showFrameTagDialog = false
+                    }
+                ) {
+                    Text("Save Clip")
+                }
+            }
+        )
+    }
+
+    if (showProjectsSheet) {
+        var newName by remember { mutableStateOf("Sprite_${state.savedProjects.size + 1}") }
+        var selectedSize by remember { mutableIntStateOf(state.preferences.defaultCanvasSize) }
+        var searchQuery by remember { mutableStateOf("") }
+        var activeTagFilter by remember { mutableStateOf<String?>(null) }
+        val presetTags = remember { listOf("character", "prop", "tile", "fx", "ui") }
+        val filteredProjects = remember(state.savedProjects, searchQuery, activeTagFilter) {
+            val q = searchQuery.trim().lowercase()
+            state.savedProjects.filter { item ->
+                val matchesName = q.isEmpty() ||
+                    item.name.lowercase().contains(q) ||
+                    item.tags.any { it.contains(q) }
+                val matchesTag = activeTagFilter == null || activeTagFilter in item.tags
+                matchesName && matchesTag
+            }
+        }
+
+        ModalBottomSheet(onDismissRequest = { showProjectsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Projects & New Canvas", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Project Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(16, 32, 64).forEach { dim ->
+                        FilterChip(
+                            selected = selectedSize == dim,
+                            onClick = { selectedSize = dim },
+                            label = { Text("${dim}x$dim") }
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            vm.createNewProject(newName, selectedSize, selectedSize)
+                            showProjectsSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Create", fontSize = 12.sp)
+                    }
+                }
+
+                Text("Active Sprite Tags (${state.project.name})", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(presetTags) { tag ->
+                        FilterChip(
+                            selected = tag in state.project.tags,
+                            onClick = { vm.toggleProjectTag(tag) },
+                            label = { Text("#$tag", fontSize = 10.sp) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search sprites by name or #tag...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = activeTagFilter == null,
+                            onClick = { activeTagFilter = null },
+                            label = { Text("All (${state.savedProjects.size})", fontSize = 10.sp) }
+                        )
+                    }
+                    items(presetTags) { tag ->
+                        FilterChip(
+                            selected = activeTagFilter == tag,
+                            onClick = { activeTagFilter = if (activeTagFilter == tag) null else tag },
+                            label = { Text("#$tag", fontSize = 10.sp) }
+                        )
+                    }
+                }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(filteredProjects, key = { it.id }) { proj ->
+                        val isCurrent = proj.id == state.project.id
+                        Surface(
+                            color = if (isCurrent) Color(0xFF1E293B) else Color(0xFF0F172A),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.openSavedProject(proj.id)
+                                    showProjectsSheet = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (isCurrent) "${proj.name} (Active)" else proj.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = if (isCurrent) Color(0xFF38BDF8) else Color.White
+                                    )
+                                    val tagSuffix = if (proj.tags.isNotEmpty()) {
+                                        " · " + proj.tags.joinToString(" ") { "#$it" }
+                                    } else ""
+                                    Text(
+                                        text = "${proj.width}x${proj.height} · ${proj.frameCount} frames$tagSuffix",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                                Row {
+                                    IconButton(onClick = { vm.duplicateSavedProject(proj.id) }) {
+                                        Icon(
+                                            Icons.Default.ContentCopy,
+                                            contentDescription = "Duplicate Project",
+                                            tint = Color(0xFFCBD5E1),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { vm.deleteSavedProject(proj.id) }) {
+                                        Icon(
+                                            Icons.Default.DeleteOutline,
+                                            contentDescription = "Delete Project",
+                                            tint = Color(0xFFF87171),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPreferencesSheet) {
+        val prefs = state.preferences
+        ModalBottomSheet(onDismissRequest = { showPreferencesSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Studio Preferences", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+
+                Text("Canvas Backdrop", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(CanvasBackgroundStyle.entries) { style ->
+                        FilterChip(
+                            selected = prefs.canvasBackground == style,
+                            onClick = { vm.updatePreferences { it.copy(canvasBackground = style) } },
+                            label = { Text(style.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Pixel Grid Opacity: ${(prefs.gridOpacity * 100f).roundToInt()}%",
+                    fontSize = 12.sp,
+                    color = Color(0xFF94A3B8)
+                )
+                Slider(
+                    value = prefs.gridOpacity,
+                    onValueChange = { v -> vm.updatePreferences { it.copy(gridOpacity = v) } },
+                    valueRange = 0.04f..0.50f
+                )
+
+                Text("Defaults (Canvas & Brush)", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf(16, 32, 64)) { dim ->
+                        FilterChip(
+                            selected = prefs.defaultCanvasSize == dim,
+                            onClick = { vm.updatePreferences { it.copy(defaultCanvasSize = dim) } },
+                            label = { Text("${dim}x$dim", fontSize = 11.sp) }
+                        )
+                    }
+                    items(listOf(1, 2, 3)) { px ->
+                        FilterChip(
+                            selected = prefs.defaultBrushSize == px,
+                            onClick = { vm.updatePreferences { it.copy(defaultBrushSize = px) } },
+                            label = { Text("${px}px Brush", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Text("Workspace Layout & Gestures", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = prefs.leftHandedLayout,
+                            onClick = { vm.updatePreferences { it.copy(leftHandedLayout = !it.leftHandedLayout) } },
+                            label = { Text("Left-Handed Layout", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = prefs.hapticsEnabled,
+                            onClick = { vm.updatePreferences { it.copy(hapticsEnabled = !it.hapticsEnabled) } },
+                            label = { Text("Haptics", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = prefs.twoFingerUndoEnabled,
+                            onClick = { vm.updatePreferences { it.copy(twoFingerUndoEnabled = !it.twoFingerUndoEnabled) } },
+                            label = { Text("2-Finger Undo", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = prefs.showPixelCoordsHud,
+                            onClick = { vm.updatePreferences { it.copy(showPixelCoordsHud = !it.showPixelCoordsHud) } },
+                            label = { Text("Coords HUD", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = prefs.showGridByDefault,
+                            onClick = { vm.updatePreferences { it.copy(showGridByDefault = !it.showGridByDefault) } },
+                            label = { Text("Grid On", fontSize = 11.sp) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showReferenceSheet) {
+        val hasRef = state.referenceBitmap != null
+        ModalBottomSheet(onDismissRequest = { showReferenceSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Offline Reference Tracing", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    text = "Load a local photo or sketch underneath your pixel layer (downsampled safely to <= 512px).",
+                    fontSize = 12.sp,
+                    color = Color(0xFF94A3B8)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { importReferenceLauncher.launch(arrayOf("image/*")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (hasRef) "Replace Image" else "Load Local Image", fontSize = 12.sp)
+                    }
+                    if (hasRef) {
+                        FilterChip(
+                            selected = state.referenceVisible,
+                            onClick = vm::toggleReferenceVisible,
+                            label = { Text(if (state.referenceVisible) "Visible" else "Hidden", fontSize = 12.sp) }
+                        )
+                        TextButton(onClick = vm::clearReferenceImage) {
+                            Text("Clear", color = Color(0xFFF87171), fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (hasRef) {
+                    Text(
+                        text = "Trace Opacity: ${(state.referenceOpacity * 100f).roundToInt()}%",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Slider(
+                        value = state.referenceOpacity,
+                        onValueChange = vm::setReferenceOpacity,
+                        valueRange = 0.05f..0.95f
+                    )
+                    Text(
+                        text = "Scale: ${((state.referenceScale * 100f).roundToInt())}%",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Slider(
+                        value = state.referenceScale,
+                        onValueChange = vm::setReferenceScale,
+                        valueRange = 0.25f..2.5f
+                    )
+                    val maxOffX = state.project.width.toFloat().coerceAtLeast(16f)
+                    val maxOffY = state.project.height.toFloat().coerceAtLeast(16f)
+                    Text(
+                        text = "Offset X: ${state.referenceOffsetX.roundToInt()}px · Offset Y: ${state.referenceOffsetY.roundToInt()}px",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Slider(
+                        value = state.referenceOffsetX,
+                        onValueChange = { vm.setReferenceOffset(it, state.referenceOffsetY) },
+                        valueRange = -maxOffX..maxOffX
+                    )
+                    Slider(
+                        value = state.referenceOffsetY,
+                        onValueChange = { vm.setReferenceOffset(state.referenceOffsetX, it) },
+                        valueRange = -maxOffY..maxOffY
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = vm::resetReferenceTransform,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Reset Transform", fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = { vm.samplePaletteFromReference() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Sample Palette", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showResizeSheet) {
+        var widthText by remember(state.project.width) { mutableStateOf(state.project.width.toString()) }
+        var heightText by remember(state.project.height) { mutableStateOf(state.project.height.toString()) }
+        var selectedAnchor by remember { mutableStateOf(CanvasAnchor.CENTER) }
+
+        ModalBottomSheet(onDismissRequest = { showResizeSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Resize & Trim Canvas (${state.project.width}×${state.project.height})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+
+                Text("Quick Square Presets", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(16, 24, 32, 48, 64)) { dim ->
+                        FilterChip(
+                            selected = widthText == dim.toString() && heightText == dim.toString(),
+                            onClick = {
+                                widthText = dim.toString()
+                                heightText = dim.toString()
+                            },
+                            label = { Text("${dim}×$dim", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = widthText,
+                        onValueChange = { raw -> widthText = raw.filter { it.isDigit() }.take(3) },
+                        label = { Text("Width (4–128)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = { raw -> heightText = raw.filter { it.isDigit() }.take(3) },
+                        label = { Text("Height (4–128)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Anchor Placement", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CanvasAnchor.entries.forEach { anchor ->
+                        FilterChip(
+                            selected = selectedAnchor == anchor,
+                            onClick = { selectedAnchor = anchor },
+                            label = { Text(anchor.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            vm.trimTransparentBounds()
+                            showResizeSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Trim Empty Edges", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val w = widthText.toIntOrNull()?.coerceIn(4, 128) ?: state.project.width
+                            val h = heightText.toIntOrNull()?.coerceIn(4, 128) ?: state.project.height
+                            vm.resizeCanvas(w, h, selectedAnchor)
+                            showResizeSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Apply Resize", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSheetInspector) {
+        var inspectedIndex by remember(state.project.frames.size) {
+            mutableIntStateOf(state.activeFrameIndex.coerceIn(0, (state.project.frames.size - 1).coerceAtLeast(0)))
+        }
+        var previewMode by remember { mutableIntStateOf(0) } // 0 = Animated Clip, 1 = Diffuse Atlas, 2 = Normal _n.png
+        var previewTagId by remember { mutableStateOf(state.activeLoopTagId) }
+        var clipAnimIdx by remember { mutableIntStateOf(0) }
+        val defaultDelay = (1000 / state.project.fps.coerceAtLeast(1)).coerceAtLeast(25)
+        val selectedFrame = state.project.frames.getOrNull(inspectedIndex)
+        val effectiveDelay = selectedFrame?.customDurationMs ?: defaultDelay
+        val activePreviewTag = previewTagId?.let { tid ->
+            state.project.frameTags.firstOrNull { it.id == tid }
+        }
+        val clipStart = activePreviewTag?.fromFrame?.coerceIn(0, (state.project.frames.size - 1).coerceAtLeast(0)) ?: 0
+        val clipEnd = activePreviewTag?.toFrame?.coerceIn(clipStart, (state.project.frames.size - 1).coerceAtLeast(0))
+            ?: (state.project.frames.size - 1).coerceAtLeast(0)
+
+        val previewAssets = remember(state.revisionTick, state.project.frames.size, state.activeSkinSwapPreset) {
+            vm.buildAtlasPreviewBitmaps()
+        }
+
+        LaunchedEffect(previewMode, clipStart, clipEnd, state.project.fps, state.revisionTick) {
+            if (previewMode == 0 && state.frameThumbnails.isNotEmpty()) {
+                clipAnimIdx = clipStart
+                while (true) {
+                    val safe = clipAnimIdx.coerceIn(clipStart, clipEnd)
+                    val waitMs = (state.project.frames.getOrNull(safe)?.customDurationMs ?: defaultDelay).coerceIn(30, 800).toLong()
+                    kotlinx.coroutines.delay(waitMs)
+                    clipAnimIdx = if (safe >= clipEnd) clipStart else safe + 1
+                }
+            }
+        }
+
+        ModalBottomSheet(onDismissRequest = { showSheetInspector = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Live Export Preview & Timing", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(
+                            text = "${previewAssets.third.columns}×${previewAssets.third.rows} sheet · ${state.project.width}×${state.project.height} · ${state.project.frameTags.size} clip(s)",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = previewMode == 0,
+                            onClick = { previewMode = 0 },
+                            label = { Text("Clip Player", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = previewMode == 1,
+                            onClick = { previewMode = 1 },
+                            label = { Text("Diffuse Atlas", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = previewMode == 2,
+                            onClick = { previewMode = 2 },
+                            label = { Text("Normals (_n.png)", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                if (state.project.frameTags.isNotEmpty() && previewMode == 0) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = previewTagId == null,
+                                onClick = { previewTagId = null },
+                                label = { Text("All (${state.project.frames.size})", fontSize = 10.sp) }
+                            )
+                        }
+                        items(state.project.frameTags, key = { it.id }) { tag ->
+                            FilterChip(
+                                selected = previewTagId == tag.id,
+                                onClick = { previewTagId = tag.id },
+                                label = { Text("${tag.name} (${tag.fromFrame + 1}-${tag.toFrame + 1})", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF090D16))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
+                ) {
+                    val bmpToShow = when (previewMode) {
+                        1 -> previewAssets.first
+                        2 -> previewAssets.second
+                        else -> state.frameThumbnails.getOrNull(clipAnimIdx.coerceIn(clipStart, clipEnd))
+                    }
+                    if (bmpToShow != null) {
+                        Image(
+                            bitmap = bmpToShow.asImageBitmap(),
+                            contentDescription = "Export Preview",
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize().padding(10.dp)
+                        )
+                    }
+                    val overlayLabel = when (previewMode) {
+                        1 -> "Atlas ${previewAssets.first.width}×${previewAssets.first.height}"
+                        2 -> "Tangent Normals"
+                        else -> "${activePreviewTag?.name ?: "Full Loop"} · F${clipAnimIdx.coerceIn(clipStart, clipEnd) + 1}"
+                    }
+                    Text(
+                        text = overlayLabel,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF38BDF8),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .background(Color(0xCC020617), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(state.project.frames) { idx, frame ->
+                        val isPicked = idx == inspectedIndex
+                        val thumb = state.frameThumbnails.getOrNull(idx)
+                        val delayLabel = frame.customDurationMs?.let { "*${it}ms" } ?: "${defaultDelay}ms"
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isPicked) Color(0xFF1E293B) else Color(0xFF0F172A))
+                                .border(
+                                    width = if (isPicked) 2.dp else 1.dp,
+                                    color = if (isPicked) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    inspectedIndex = idx
+                                    vm.selectFrame(idx)
+                                }
+                                .padding(6.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF090D16))
+                            ) {
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = frame.name,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.fillMaxSize().padding(3.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "F${idx + 1} · $delayLabel",
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (frame.customDurationMs != null) Color(0xFFFCD34D) else Color(0xFFCBD5E1)
+                            )
+                        }
+                    }
+                }
+
+                if (selectedFrame != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedFrame.name} Hold Delay: ${effectiveDelay}ms",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        if (selectedFrame.customDurationMs != null) {
+                            TextButton(onClick = { vm.setFrameCustomDuration(inspectedIndex, null) }) {
+                                Text("Reset", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Slider(
+                        value = effectiveDelay.toFloat(),
+                        onValueChange = { v -> vm.setFrameCustomDuration(inspectedIndex, v.roundToInt()) },
+                        valueRange = 40f..600f
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = exportIncludeNormalMap,
+                            onClick = { exportIncludeNormalMap = !exportIncludeNormalMap },
+                            label = { Text("+ _n.png Normals", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.includeHitFlashInZip,
+                            onClick = vm::toggleIncludeHitFlashInZip,
+                            label = { Text("+ _flash.png Hit-Flash", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = exportIncludeSkinVariants,
+                            onClick = { exportIncludeSkinVariants = !exportIncludeSkinVariants },
+                            label = { Text("+ Skin Variants", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.tightTrimPack,
+                            onClick = vm::toggleTightTrimPack,
+                            label = { Text("Tight Trim Pack", fontSize = 11.sp) }
+                        )
+                    }
+                    items(SpriteExportScale.entries) { scale ->
+                        FilterChip(
+                            selected = state.exportScale == scale,
+                            onClick = { vm.selectExportScale(scale) },
+                            label = { Text("Scale: ${scale.label}", fontSize = 11.sp) }
+                        )
+                    }
+                    items(EngineExportProfile.entries) { profile ->
+                        FilterChip(
+                            selected = state.exportFormat == profile.format,
+                            onClick = { vm.applyExportProfile(profile) },
+                            label = { Text(profile.label, fontSize = 11.sp) }
+                        )
+                    }
+                    items(EngineExportFormat.entries) { format ->
+                        FilterChip(
+                            selected = state.exportFormat == format,
+                            onClick = { vm.selectExportFormat(format) },
+                            label = { Text(format.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            exportGifTagId = activePreviewTag?.id
+                            showSheetInspector = false
+                            val clipSuffix = activePreviewTag?.name?.let { "_${it.lowercase()}" } ?: ""
+                            exportGifLauncher.launch("${state.project.name}${clipSuffix}.gif")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Gif, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = if (activePreviewTag != null) " GIF (${activePreviewTag.name})" else " Clip GIF",
+                            fontSize = 11.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (vm.sendSpriteToTestStage()) {
+                                showSheetInspector = false
+                                onSwitchMode(StudioRoutes.TILEMAP)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Test Level", fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            showSheetInspector = false
+                            exportZipLauncher.launch("${state.project.name}.zip")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" ${state.exportFormat.label}", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCleanupFxSheet) {
+        ModalBottomSheet(onDismissRequest = { showCleanupFxSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("2D Shading & Pixel Cleanup FX", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    text = if (state.selectionRect != null) "Applies to active Selection (Undoable)."
+                    else "Applies to active Layer (Undoable).",
+                    fontSize = 11.sp,
+                    color = Color(0xFF94A3B8)
+                )
+
+                Text("Auto-Outline Modes", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { vm.applyPixelOutline(useActiveColor = false) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("1px Black", fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = vm::applyChromaticOutline,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Chromatic", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { vm.applyPixelOutline(useActiveColor = true) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Active Color", fontSize = 11.sp)
+                    }
+                }
+
+                Text("Pixel Hygiene & Cast Shadows", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = vm::cleanupJaggies,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Clean Jaggies", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { vm.applyDropShadow(dx = 1, dy = 1) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Drop Shadow", fontSize = 11.sp)
+                    }
+                }
+
+                Text("Palette Snap & Hue Nudge", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { vm.hueShiftActiveLayer(-15f) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Hue -15°", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { vm.hueShiftActiveLayer(15f) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Hue +15°", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = vm::remapLayerToPalette,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Snap Palette", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPaletteToolsSheet) {
+        val usedColors = remember(state.project.frames, state.revisionTick) {
+            PaletteTools.extractUsedColors(state.project.frames)
+        }
+        val swatchChoices = remember(usedColors, state.project.palette) {
+            (usedColors + state.project.palette).distinct()
+        }
+        var targetColor by remember(swatchChoices, state.activeColor) {
+            mutableIntStateOf(usedColors.firstOrNull() ?: state.activeColor)
+        }
+
+        ModalBottomSheet(onDismissRequest = { showPaletteToolsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Color Replace, Palette & Skins", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+
+                Text(
+                    text = "Tap a source swatch to replace with your Active Color:",
+                    fontSize = 12.sp,
+                    color = Color(0xFF94A3B8)
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(swatchChoices) { swatch ->
+                        val selected = swatch == targetColor
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(swatch))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    shape = CircleShape
+                                )
+                                .clickable { targetColor = swatch }
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(targetColor))
+                            .border(1.5.dp, Color.White, CircleShape)
+                    )
+                    Text("→", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(state.activeColor))
+                            .border(1.5.dp, Color.White, CircleShape)
+                    )
+                    Text(
+                        text = if (state.selectionRect != null) "Scope: Selection" else "Scope: Full Canvas",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFFCBD5E1),
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { vm.replaceColorInActiveLayer(targetColor, state.activeColor) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Replace Layer", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { vm.replaceColorAcrossProject(targetColor, state.activeColor) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Replace All Frames", fontSize = 12.sp)
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Non-Destructive Skin Variants (Palette Swap)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = state.activeSkinSwapPreset == null,
+                            onClick = { vm.selectSkinPreviewPreset(null) },
+                            label = { Text("Original", fontSize = 11.sp) }
+                        )
+                    }
+                    items(BuiltInSkinSwap.entries) { skinPreset ->
+                        FilterChip(
+                            selected = state.activeSkinSwapPreset == skinPreset,
+                            onClick = { vm.selectSkinPreviewPreset(skinPreset) },
+                            label = { Text(skinPreset.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                val selectedSkin = state.activeSkinSwapPreset
+                if (selectedSkin != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { vm.saveSkinVariantToProject(selectedSkin) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Save '${selectedSkin.label}'", fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = { vm.bakeSkinPresetPermanently(selectedSkin) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Bake Permanent", fontSize = 11.sp)
+                        }
+                    }
+                }
+                if (state.project.swapVariants.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(state.project.swapVariants, key = { it.id }) { savedVariant ->
+                            FilterChip(
+                                selected = state.activeSkinSwapPreset?.label == savedVariant.name,
+                                onClick = {
+                                    val match = BuiltInSkinSwap.entries.firstOrNull { it.label == savedVariant.name }
+                                    vm.selectSkinPreviewPreset(match)
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Delete Skin Variant",
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clickable { vm.deleteSkinVariantFromProject(savedVariant.id) }
+                                    )
+                                },
+                                label = { Text("${savedVariant.name} (${savedVariant.colorMap.size}c)", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Palette Cleanup & Sorting", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = vm::extractUsedPalette,
+                            label = { Text("Extract Used (${usedColors.size})", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = vm::sortPaletteByHue,
+                            label = { Text("Sort Hue", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = vm::sortPaletteByLuminance,
+                            label = { Text("Sort Luma", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Hue-Shifted Ramp & Retro Color Cycling", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { vm.addHueRampFromColor(targetColor) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+ 5-Step Hue Ramp", fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            vm.generatePaletteCycleFrames(targetColor, cycleLength = 4)
+                            showPaletteToolsSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Color Cycle (4f)", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTilePreviewDialog) {
+        val tiledBitmap = remember(state.revisionTick, state.activeFrameIndex, state.activeSkinSwapPreset) {
+            vm.buildTiled3x3PreviewBitmap()
+        }
+        AlertDialog(
+            onDismissRequest = { showTilePreviewDialog = false },
+            title = { Text("Seamless 3×3 Tile Preview", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Image(
+                        bitmap = tiledBitmap.asImageBitmap(),
+                        contentDescription = "3x3 Seamless Tiled Preview",
+                        contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF090D16))
+                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
+                            .padding(6.dp)
+                    )
+                    Text(
+                        text = if (state.tileModeEnabled) "Tile Wrap mode is Active — edges match seamlessly across repeats."
+                        else "Enable Tile Wrap 3×3 in toolbar/menu to wrap brushes, fills & shapes across edges.",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::toggleTileMode) {
+                    Text(if (state.tileModeEnabled) "Disable Wrap" else "Enable Wrap")
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showTilePreviewDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showRigBoundsSheet) {
+        val curFrame = state.project.frames.getOrNull(state.activeFrameIndex)
+        val canvasW = state.project.width.coerceAtLeast(1)
+        val canvasH = state.project.height.coerceAtLeast(1)
+        val curPx = curFrame?.pivotX ?: (canvasW / 2)
+        val curPy = curFrame?.pivotY ?: canvasH
+        var selectedBoxKind by remember { mutableStateOf(FrameBoxKind.HITBOX) }
+        var socketName by remember { mutableStateOf("muzzle") }
+        var socketX by remember(state.activeFrameIndex, canvasW) { mutableIntStateOf(canvasW / 2) }
+        var socketY by remember(state.activeFrameIndex, canvasH) { mutableIntStateOf(canvasH / 2) }
+
+        ModalBottomSheet(onDismissRequest = { showRigBoundsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Pivot, Sockets & Hitboxes (F${state.activeFrameIndex + 1})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    FilterChip(
+                        selected = state.showBoundsOverlay,
+                        onClick = vm::toggleBoundsOverlay,
+                        label = { Text(if (state.showBoundsOverlay) "Overlay On" else "Hidden", fontSize = 11.sp) }
+                    )
+                }
+
+                Text(
+                    text = "Origin Pivot: ($curPx, $curPy) · " +
+                        if (curFrame?.pivotX != null) "Custom" else "Default",
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFF38BDF8)
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { vm.setFramePivot(canvasW / 2, canvasH) },
+                            label = { Text("Feet Center", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { vm.setFramePivot(canvasW / 2, canvasH / 2) },
+                            label = { Text("Sprite Center", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = vm::applyPivotToAllFrames,
+                            label = { Text("Apply All", fontSize = 11.sp) }
+                        )
+                    }
+                    if (curFrame?.pivotX != null) {
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::clearFramePivot,
+                                label = { Text("Clear", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = { vm.setFramePivot(curPx - 1, curPy) }) { Text("X−", fontSize = 11.sp) }
+                    OutlinedButton(onClick = { vm.setFramePivot(curPx + 1, curPy) }) { Text("X+", fontSize = 11.sp) }
+                    OutlinedButton(onClick = { vm.setFramePivot(curPx, curPy - 1) }) { Text("Y−", fontSize = 11.sp) }
+                    OutlinedButton(onClick = { vm.setFramePivot(curPx, curPy + 1) }) { Text("Y+", fontSize = 11.sp) }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text(
+                    text = if (state.selectionRect != null) "Add Box from Selection (${state.selectionRect!!.width}×${state.selectionRect!!.height})"
+                    else "Add Box (Tip: use Select tool first for exact bounds)",
+                    fontSize = 12.sp,
+                    color = Color(0xFFCBD5E1)
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(FrameBoxKind.entries) { kind ->
+                        FilterChip(
+                            selected = selectedBoxKind == kind,
+                            onClick = { selectedBoxKind = kind },
+                            label = { Text(kind.label, fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        Button(onClick = { vm.addFrameBox(selectedBoxKind) }) {
+                            Text("+ Add ${selectedBoxKind.label}", fontSize = 11.sp)
+                        }
+                    }
+                }
+                if (!curFrame?.boxes.isNullOrEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(curFrame!!.boxes, key = { it.id }) { box ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {},
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Delete Box",
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clickable { vm.deleteFrameBox(box.id) }
+                                    )
+                                },
+                                label = { Text("${box.name} (${box.x},${box.y} ${box.w}×${box.h})", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Action Sockets / Anchor Pins ($socketX, $socketY)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("muzzle", "hand", "head", "feet")) { presetSocket ->
+                        FilterChip(
+                            selected = socketName == presetSocket,
+                            onClick = { socketName = presetSocket },
+                            label = { Text(presetSocket, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = socketName,
+                        onValueChange = { socketName = it },
+                        singleLine = true,
+                        label = { Text("Socket") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = { socketX = (socketX - 1).coerceAtLeast(0) }) { Text("X−", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { socketX = (socketX + 1).coerceAtMost(canvasW - 1) }) { Text("X+", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { socketY = (socketY - 1).coerceAtLeast(0) }) { Text("Y−", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { socketY = (socketY + 1).coerceAtMost(canvasH - 1) }) { Text("Y+", fontSize = 10.sp) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { vm.addFrameSocket(socketName, socketX, socketY) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+ Pin Socket ($socketX,$socketY)", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = vm::copyRigMetadataToNextFrame,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Copy → Next Frame", fontSize = 11.sp)
+                    }
+                }
+                if (!curFrame?.sockets.isNullOrEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(curFrame!!.sockets, key = { it.id }) { sock ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {},
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Remove Socket",
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clickable { vm.deleteFrameSocket(sock.id) }
+                                    )
+                                },
+                                label = { Text("${sock.name} (${sock.x},${sock.y})", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    state.pendingSheetBitmap?.let { sheetBmp ->
+        var tileWText by remember(sheetBmp) { mutableStateOf(state.project.width.toString()) }
+        var tileHText by remember(sheetBmp) { mutableStateOf(state.project.height.toString()) }
+        var skipEmptyCells by remember(sheetBmp) { mutableStateOf(true) }
+        var extractPaletteFromSheet by remember(sheetBmp) { mutableStateOf(true) }
+        val tw = (tileWText.toIntOrNull() ?: 32).coerceIn(4, 128)
+        val th = (tileHText.toIntOrNull() ?: 32).coerceIn(4, 128)
+        val cols = (sheetBmp.width / tw).coerceAtLeast(1)
+        val rows = (sheetBmp.height / th).coerceAtLeast(1)
+
+        AlertDialog(
+            onDismissRequest = vm::clearPendingSpriteSheet,
+            title = { Text("Slice & Import PNG Sheet", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Image(
+                        bitmap = sheetBmp.asImageBitmap(),
+                        contentDescription = "PNG Sheet Preview",
+                        contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF090D16))
+                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                            .padding(4.dp)
+                    )
+                    Text(
+                        text = "${sheetBmp.width}×${sheetBmp.height}px → ${cols}×$rows (${(cols * rows).coerceAtMost(64)} max cells)",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF38BDF8)
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(16, 24, 32, 48, 64)) { dim ->
+                            FilterChip(
+                                selected = tw == dim && th == dim,
+                                onClick = {
+                                    tileWText = dim.toString()
+                                    tileHText = dim.toString()
+                                },
+                                label = { Text("${dim}×$dim", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = tileWText,
+                            onValueChange = { raw -> tileWText = raw.filter { it.isDigit() }.take(3) },
+                            label = { Text("Tile W") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = tileHText,
+                            onValueChange = { raw -> tileHText = raw.filter { it.isDigit() }.take(3) },
+                            label = { Text("Tile H") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = skipEmptyCells,
+                            onClick = { skipEmptyCells = !skipEmptyCells },
+                            label = { Text("Skip Empty", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = extractPaletteFromSheet,
+                            onClick = { extractPaletteFromSheet = !extractPaletteFromSheet },
+                            label = { Text("Extract Palette", fontSize = 11.sp) }
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::clearPendingSpriteSheet) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.importSlicedSpriteSheet(
+                            tileWidth = tw,
+                            tileHeight = th,
+                            skipEmpty = skipEmptyCells,
+                            extractPalette = extractPaletteFromSheet
+                        )
+                    }
+                ) {
+                    Text("Slice & Import")
+                }
+            }
+        )
+    }
+
+    if (showProceduralGenSheet) {
+        var appendGenerated by remember { mutableStateOf(true) }
+        ModalBottomSheet(onDismissRequest = { showProceduralGenSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Procedural Motion & VFX Generator", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    FilterChip(
+                        selected = appendGenerated,
+                        onClick = { appendGenerated = !appendGenerated },
+                        label = { Text(if (appendGenerated) "Append Clip" else "Replace All", fontSize = 11.sp) }
+                    )
+                }
+                Text(
+                    text = "Generate tagged multi-frame motions from F${state.activeFrameIndex + 1} or looping pixel VFX overlays.",
+                    fontSize = 11.sp,
+                    color = Color(0xFF94A3B8)
+                )
+
+                Text("Character Motion from Active Frame", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ProceduralMotionPreset.entries) { preset ->
+                        Button(
+                            onClick = {
+                                vm.generateProceduralMotion(preset, appendFrames = appendGenerated)
+                                showProceduralGenSheet = false
+                            }
+                        ) {
+                            Text(preset.label, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Looping Pixel VFX Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ProceduralVfxPreset.entries) { preset ->
+                        OutlinedButton(
+                            onClick = {
+                                vm.generateProceduralVfx(preset, appendFrames = appendGenerated)
+                                showProceduralGenSheet = false
+                            }
+                        ) {
+                            Text("${preset.label} (${preset.frameCount}f)", fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Action Tween & Directional Smear", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                OutlinedButton(
+                    enabled = state.project.frames.size >= 2,
+                    onClick = {
+                        vm.generateTweenToNextFrame(steps = 2)
+                        showProceduralGenSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Insert +2 In-Between Frames → Next Key", fontSize = 11.sp)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(SmearDirection.entries) { dir ->
+                        OutlinedButton(
+                            onClick = {
+                                vm.generateSmearFrame(dir)
+                                showProceduralGenSheet = false
+                            }
+                        ) {
+                            Text(dir.label, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCustomRotDialog) {
+        var customAngle by remember { mutableStateOf(30f) }
+        AlertDialog(
+            onDismissRequest = { showCustomRotDialog = false },
+            title = { Text("RotSprite Edge-Preserving Rotate", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Angle step: ${customAngle.roundToInt()}° (Scale2× 4× supersampled)",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF38BDF8)
+                    )
+                    Slider(
+                        value = customAngle,
+                        onValueChange = { customAngle = it },
+                        valueRange = -180f..180f
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(-45, -30, -15, 15, 30, 45)) { deg ->
+                            FilterChip(
+                                selected = customAngle.roundToInt() == deg,
+                                onClick = { customAngle = deg.toFloat() },
+                                label = { Text("${if (deg > 0) "+" else ""}${deg}°", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomRotDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.rotateSelectionRotSprite(customAngle)
+                        showCustomRotDialog = false
+                    }
+                ) {
+                    Text("Rotate")
+                }
+            }
+        )
+    }
+
+    if (showGesturesDialog) {
+        AlertDialog(
+            onDismissRequest = { showGesturesDialog = false },
+            title = { Text("Touch Gestures & Studio Guide", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("• 1-Finger Drag (2D): Draw, Line/Rect/Circle preview, Select marquee, Fill, or Move.", fontSize = 13.sp)
+                    Text("• Select Bar: Copy, Cut, Paste, Flip H/V, Rot 90°, and RotSprite ±15°/±45°.", fontSize = 13.sp)
+                    Text("• Pinch / 2-Finger Drag (2D): Smooth zoom & pan canvas.", fontSize = 13.sp)
+                    Text("• 2-Finger Quick Tap (2D): Instant haptic Undo.", fontSize = 13.sp)
+                    Text("• HSV / Hex Swatch: Tap the active color pill to mix custom colors.", fontSize = 13.sp)
+                    Text("• 3D Studio & Baker: Sculpt voxels, import/export .VOX, export .GLB, GIF, Godot .tres & Unity JSON.", fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGesturesDialog = false }) {
+                    Text("Got It")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SelectionActionChip(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (enabled) Color(0xFF1E293B) else Color(0xFF0F172A))
+            .border(1.dp, if (enabled) Color(0xFF334155) else Color(0xFF1E293B), RoundedCornerShape(8.dp))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (enabled) Color(0xFF38BDF8) else Color(0xFF475569),
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) Color.White else Color(0xFF475569)
+        )
+    }
+}
+
+@Composable
+private fun ToolButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) Color(0xFF0EA5E9).copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = if (active) Color(0xFF38BDF8) else Color(0xFF94A3B8)
+        )
+    }
+}

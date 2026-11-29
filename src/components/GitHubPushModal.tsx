@@ -40,6 +40,34 @@ interface PushResult {
   branch: string;
   fullName: string;
   filesCount: number;
+  uploadedCount?: number;
+}
+
+interface PushJobResponse {
+  ok?: boolean;
+  jobId?: string;
+  error?: string;
+  job?: {
+    id: string;
+    status: 'running' | 'completed' | 'failed';
+    message: string;
+    progress: number;
+    total: number;
+    result?: PushResult;
+    error?: string;
+    statusCode?: number;
+    needsWorkflowScope?: boolean;
+  };
+}
+
+async function parseResponseJson<T>(res: Response): Promise<{ data: T | null; rawText: string }> {
+  const rawText = await res.text();
+  if (!rawText) return { data: null, rawText: '' };
+  try {
+    return { data: JSON.parse(rawText) as T, rawText };
+  } catch {
+    return { data: null, rawText };
+  }
 }
 
 interface GitHubPushModalProps {
@@ -56,6 +84,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [configured, setConfigured] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [hasWorkflowScope, setHasWorkflowScope] = useState(true);
   const [callbackUrl, setCallbackUrl] = useState('');
   const [user, setUser] = useState<GitHubUser | null>(null);
 
@@ -71,11 +100,15 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
   const [selectedExistingKey, setSelectedExistingKey] = useState('');
   const [branch, setBranch] = useState('main');
   const [isPrivate, setIsPrivate] = useState(false);
+  const [includeWorkflows, setIncludeWorkflows] = useState(true);
   const [commitMessage, setCommitMessage] = useState('Push SpriteForge Studio app source');
 
   const [isPushing, setIsPushing] = useState(false);
+  const [pushProgress, setPushProgress] = useState(0);
+  const [pushStatusText, setPushStatusText] = useState('Pushing All Files to GitHub...');
   const [pushResult, setPushResult] = useState<PushResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsWorkflowReconnect, setNeedsWorkflowReconnect] = useState(false);
 
   const authHeaders = useCallback(
     (sid: string | null): Record<string, string> => {
@@ -122,14 +155,19 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
         const res = await fetch('/api/github/status', {
           headers: authHeaders(activeSid),
         });
-        const data = (await res.json()) as {
+        const { data } = await parseResponseJson<{
           configured: boolean;
           connected: boolean;
+          hasWorkflowScope?: boolean;
           callbackUrl: string;
           user: GitHubUser | null;
-        };
+        }>(res);
+        if (!data) {
+          throw new Error(`Unexpected response (${res.status})`);
+        }
         setConfigured(Boolean(data.configured));
         setConnected(Boolean(data.connected));
+        setHasWorkflowScope(data.connected ? Boolean(data.hasWorkflowScope) : true);
         setCallbackUrl(data.callbackUrl || `${window.location.origin}/auth/callback`);
         setUser(data.user || null);
         if (data.connected) {
@@ -152,7 +190,13 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       const payload = event.data as
-        | { type?: string; sessionId?: string; user?: GitHubUser; error?: string }
+        | {
+            type?: string;
+            sessionId?: string;
+            user?: GitHubUser;
+            hasWorkflowScope?: boolean;
+            error?: string;
+          }
         | undefined;
       if (!payload || typeof payload !== 'object') return;
 
@@ -160,10 +204,12 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
         setAuthLoading(false);
         setBlockedAuthUrl(null);
         setErrorMsg(null);
+        setNeedsWorkflowReconnect(false);
         onSessionChange(payload.sessionId);
         if (payload.user) {
           setUser(payload.user);
           setConnected(true);
+          setHasWorkflowScope(Boolean(payload.hasWorkflowScope));
           fetchRepos(payload.sessionId);
         } else {
           loadStatus(payload.sessionId);
@@ -235,8 +281,15 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
     }
   };
 
-  const handlePush = async () => {
+  const handlePush = async (includeWorkflowsOverride?: boolean) => {
+    const useWorkflows =
+      typeof includeWorkflowsOverride === 'boolean' ? includeWorkflowsOverride : includeWorkflows;
+    if (typeof includeWorkflowsOverride === 'boolean') {
+      setIncludeWorkflows(includeWorkflowsOverride);
+    }
+
     setErrorMsg(null);
+    setNeedsWorkflowReconnect(false);
     setPushResult(null);
 
     let targetRepoName = repoName.trim();
@@ -256,6 +309,9 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
     }
 
     setIsPushing(true);
+    setPushProgress(5);
+    setPushStatusText('Starting GitHub push...');
+
     try {
       const res = await fetch('/api/github/push', {
         method: 'POST',
@@ -269,25 +325,105 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           owner: targetOwner,
           branch: branch.trim() || 'main',
           isPrivate,
+          includeWorkflows: useWorkflows,
           commitMessage: commitMessage.trim() || 'Push SpriteForge Studio app source',
         }),
       });
 
-      const data = (await res.json()) as PushResult & { error?: string };
-      if (!res.ok || !data.ok) {
+      const { data } = await parseResponseJson<PushJobResponse & PushResult>(res);
+      if (!res.ok || !data?.ok) {
         if (res.status === 401) {
           onSessionChange(null);
           setConnected(false);
           setUser(null);
         }
-        setErrorMsg(data.error || 'Failed to push files to GitHub.');
+        setErrorMsg(
+          data?.error || `Failed to start GitHub push (HTTP ${res.status || 'unknown'}).`
+        );
         return;
       }
 
-      setPushResult(data);
-      fetchRepos(sessionId);
-    } catch {
-      setErrorMsg('Network error while pushing to GitHub.');
+      // Support async background job polling (prevents reverse-proxy 30s timeouts)
+      if (data.jobId) {
+        let consecutivePollFailures = 0;
+        const maxPollMs = 4 * 60 * 1000;
+        const startedAt = Date.now();
+
+        while (Date.now() - startedAt < maxPollMs) {
+          await new Promise(resolve => setTimeout(resolve, 750));
+
+          let pollRes: Response;
+          try {
+            pollRes = await fetch(`/api/github/push/${encodeURIComponent(data.jobId)}`, {
+              headers: authHeaders(sessionId),
+            });
+          } catch (pollErr) {
+            consecutivePollFailures++;
+            if (consecutivePollFailures <= 4) {
+              continue;
+            }
+            const detail = pollErr instanceof Error ? pollErr.message : 'connection interrupted';
+            setErrorMsg(`Lost connection while checking GitHub push progress (${detail}).`);
+            return;
+          }
+
+          const { data: pollData } = await parseResponseJson<PushJobResponse>(pollRes);
+          if (!pollRes.ok || !pollData?.job) {
+            if (pollRes.status === 401) {
+              onSessionChange(null);
+              setConnected(false);
+              setUser(null);
+              setErrorMsg(pollData?.error || 'GitHub session expired. Please reconnect.');
+              return;
+            }
+            if ([502, 503, 504].includes(pollRes.status) && consecutivePollFailures < 4) {
+              consecutivePollFailures++;
+              continue;
+            }
+            setErrorMsg(
+              pollData?.error ||
+                `Failed to check GitHub push status (HTTP ${pollRes.status}).`
+            );
+            return;
+          }
+
+          consecutivePollFailures = 0;
+          const job = pollData.job;
+          setPushProgress(job.progress);
+          setPushStatusText(job.message || 'Pushing to GitHub...');
+
+          if (job.status === 'completed' && job.result) {
+            setPushResult(job.result);
+            fetchRepos(sessionId);
+            return;
+          }
+
+          if (job.status === 'failed') {
+            if (job.statusCode === 401) {
+              onSessionChange(null);
+              setConnected(false);
+              setUser(null);
+            }
+            if (job.needsWorkflowScope) {
+              setNeedsWorkflowReconnect(true);
+            }
+            setErrorMsg(job.error || 'Failed to push files to GitHub.');
+            return;
+          }
+        }
+
+        setErrorMsg('GitHub push is taking longer than expected. Check your repository on GitHub in a moment.');
+        return;
+      }
+
+      // Direct result fallback
+      if (data.repoUrl) {
+        setPushResult(data);
+        fetchRepos(sessionId);
+      }
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setErrorMsg(`Network error while pushing to GitHub${detail}.`);
     } finally {
       setIsPushing(false);
     }
@@ -327,9 +463,27 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
         {/* Body */}
         <div className="p-5 space-y-4 overflow-y-auto">
           {errorMsg && (
-            <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{errorMsg}</span>
+            <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{errorMsg}</span>
+              </div>
+              {needsWorkflowReconnect && (
+                <div className="flex flex-wrap gap-2 pl-6">
+                  <button
+                    onClick={handleConnectGitHub}
+                    className="px-3 py-1.5 rounded-xl bg-white text-slate-950 font-bold text-[11px] hover:bg-slate-100"
+                  >
+                    Reconnect GitHub (Allow Workflows)
+                  </button>
+                  <button
+                    onClick={() => handlePush(false)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 font-semibold text-[11px] hover:bg-slate-700 border border-slate-700"
+                  >
+                    Retry Without Workflows
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -681,15 +835,50 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                 </div>
               </div>
 
+              {/* GitHub Actions Workflow option */}
+              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-950 border border-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeWorkflows}
+                  onChange={e => setIncludeWorkflows(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-200">
+                    Include Android APK CI Workflows (<span className="font-mono text-[11px] text-sky-300">.github/workflows/*</span>)
+                  </div>
+                  {!hasWorkflowScope && includeWorkflows && (
+                    <div className="text-[11px] text-amber-300 mt-1">
+                      Current token lacks <span className="font-mono">workflow</span> scope. Reconnect GitHub or uncheck to push source only.
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              {isPushing && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span className="truncate">{pushStatusText}</span>
+                    <span className="font-mono text-sky-400 shrink-0">{pushProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all duration-300"
+                      style={{ width: `${Math.max(5, Math.min(100, pushProgress))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
-                onClick={handlePush}
+                onClick={() => handlePush()}
                 disabled={isPushing || (repoMode === 'existing' && repos.length === 0)}
                 className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 active:scale-95 transition-all"
               >
                 {isPushing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Pushing All Files to GitHub...</span>
+                    <span>{pushStatusText}</span>
                   </>
                 ) : (
                   <>

@@ -1,0 +1,85 @@
+package com.spriteforge.studio.data.local
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+enum class CanvasBackgroundStyle(val label: String) {
+    CHECKER_DARK("Dark Checker"),
+    CHECKER_SLATE("Slate Checker"),
+    SOLID_DARK("Midnight"),
+    SOLID_LIGHT("Paper")
+}
+
+@Serializable
+data class StudioPreferences(
+    val defaultCanvasSize: Int = 32,
+    val defaultBrushSize: Int = 1,
+    val showGridByDefault: Boolean = true,
+    val gridOpacity: Float = 0.16f,
+    val hapticsEnabled: Boolean = true,
+    val twoFingerUndoEnabled: Boolean = true,
+    val showPixelCoordsHud: Boolean = true,
+    val leftHandedLayout: Boolean = false,
+    val canvasBackground: CanvasBackgroundStyle = CanvasBackgroundStyle.CHECKER_DARK
+) {
+    fun clamped(): StudioPreferences = copy(
+        defaultCanvasSize = defaultCanvasSize.coerceIn(8, 128),
+        defaultBrushSize = defaultBrushSize.coerceIn(1, 3),
+        gridOpacity = gridOpacity.coerceIn(0.04f, 0.50f)
+    )
+}
+
+object StudioPreferencesStore {
+    private const val PREFS_FILE = "studio_prefs.json"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val _preferences = MutableStateFlow(StudioPreferences())
+    val preferences: StateFlow<StudioPreferences> = _preferences.asStateFlow()
+
+    @Volatile
+    private var initialized = false
+
+    suspend fun load(context: Context): StudioPreferences = withContext(Dispatchers.IO) {
+        if (initialized) return@withContext _preferences.value
+        val file = File(context.filesDir, PREFS_FILE)
+        val loaded = if (file.exists()) {
+            runCatching {
+                json.decodeFromString<StudioPreferences>(file.readText(Charsets.UTF_8)).clamped()
+            }.getOrNull()
+        } else {
+            null
+        } ?: StudioPreferences()
+        _preferences.value = loaded
+        initialized = true
+        loaded
+    }
+
+    suspend fun update(context: Context, transform: (StudioPreferences) -> StudioPreferences): StudioPreferences =
+        withContext(Dispatchers.IO) {
+            val next = transform(_preferences.value).clamped()
+            _preferences.value = next
+            initialized = true
+            val file = File(context.filesDir, PREFS_FILE)
+            val tmp = File(context.filesDir, "$PREFS_FILE.tmp")
+            val payload = json.encodeToString(next)
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmp.delete()
+            }
+            next
+        }
+}

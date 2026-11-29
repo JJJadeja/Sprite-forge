@@ -383,22 +383,78 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </button>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-slate-300">
-                    <span className="font-medium">Ghost Opacity</span>
-                    <span className="font-mono tabular-nums text-amber-400 font-bold">
-                      {Math.round((toolSettings.onionSkinOpacity ?? 0.5) * 100)}%
-                    </span>
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-xs text-slate-300">
+                      <span className="font-medium text-rose-300">Prev Opacity</span>
+                      <span className="font-mono tabular-nums text-amber-400 font-bold">
+                        {Math.round((toolSettings.onionSkinBackwardOpacity ?? toolSettings.onionSkinOpacity ?? 0.5) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1.0"
+                      step="0.05"
+                      value={toolSettings.onionSkinBackwardOpacity ?? toolSettings.onionSkinOpacity ?? 0.5}
+                      onChange={(e) => onUpdateToolSettings({ onionSkinBackwardOpacity: parseFloat(e.target.value) })}
+                      className="w-full accent-rose-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
+                      <span>Prev Frames</span>
+                      <div className="flex gap-1">
+                        {[0, 1, 2, 3, 4, 5].map(n => (
+                          <button
+                            key={n}
+                            onClick={() => onUpdateToolSettings({ onionSkinBackwardRange: n })}
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
+                              (toolSettings.onionSkinBackwardRange ?? 1) === n
+                                ? 'bg-rose-500 text-white font-bold'
+                                : 'bg-slate-800 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                  <input
-                    type="range"
-                    min="0.1"
-                    max="1.0"
-                    step="0.05"
-                    value={toolSettings.onionSkinOpacity ?? 0.5}
-                    onChange={(e) => onUpdateToolSettings({ onionSkinOpacity: parseFloat(e.target.value) })}
-                    className="w-full accent-amber-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
-                  />
+
+                  <div className="space-y-1 pt-2 border-t border-slate-800/80">
+                    <div className="flex justify-between text-xs text-slate-300">
+                      <span className="font-medium text-sky-300">Next Opacity</span>
+                      <span className="font-mono tabular-nums text-sky-400 font-bold">
+                        {Math.round((toolSettings.onionSkinForwardOpacity ?? 0.3) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1.0"
+                      step="0.05"
+                      value={toolSettings.onionSkinForwardOpacity ?? 0.3}
+                      onChange={(e) => onUpdateToolSettings({ onionSkinForwardOpacity: parseFloat(e.target.value) })}
+                      className="w-full accent-sky-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
+                      <span>Next Frames</span>
+                      <div className="flex gap-1">
+                        {[0, 1, 2, 3, 4, 5].map(n => (
+                          <button
+                            key={n}
+                            onClick={() => onUpdateToolSettings({ onionSkinForwardRange: n })}
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
+                              (toolSettings.onionSkinForwardRange ?? 1) === n
+                                ? 'bg-sky-500 text-slate-950 font-bold'
+                                : 'bg-slate-800 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : openFlyout === 'palette' ? (() => {

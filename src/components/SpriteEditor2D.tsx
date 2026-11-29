@@ -22,7 +22,8 @@ import {
   Disc,
   ChevronDown,
   ChevronUp,
-  Pipette
+  Pipette,
+  Layers
 } from 'lucide-react';
 import { KeyframeMorphModal } from './KeyframeMorphModal';
 import { CanvasNavigator2D } from './CanvasNavigator2D';
@@ -79,6 +80,7 @@ import { mapBlendModeToCompositeOperation } from '../utils/blendModes';
 export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
   currentFrame,
   previousFrame,
+  nextFrame,
   width,
   height,
   activeLayerId,
@@ -117,8 +119,9 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
   // Keyframe Morph Modal state
   const [isMorphModalOpen, setIsMorphModalOpen] = useState<boolean>(false);
 
-  // Symmetry Guide HUD expanded state & rotation dragging ref
+  // Symmetry Guide & Onion Skin HUD expanded states
   const [isSymmetryHudExpanded, setIsSymmetryHudExpanded] = useState<boolean>(true);
+  const [isOnionHudExpanded, setIsOnionHudExpanded] = useState<boolean>(false);
   const isRotatingGuide = useRef<boolean>(false);
 
   // Pan and zoom state
@@ -1302,12 +1305,11 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
       ctx.restore();
     };
 
-    // Helper to render ghosted previous frame for onion skinning
-    const renderOnionSkin = (isBase: boolean) => {
-      if (!toolSettings.onionSkin || !previousFrame) return;
-
-      const baseAlpha = toolSettings.onionSkinOpacity !== undefined ? toolSettings.onionSkinOpacity : 0.5;
-      for (const prevLayer of previousFrame.layers) {
+    // Helper to render ghosted backward/forward onion-skin frames with independent opacity & range
+    const renderOnionFrame = (frameToRender: Frame, baseAlpha: number, isBase: boolean) => {
+      if (baseAlpha <= 0) return false;
+      let drewAny = false;
+      for (const prevLayer of frameToRender.layers) {
         if (!prevLayer.visible || (prevLayer.opacity !== undefined && prevLayer.opacity <= 0)) continue;
 
         const prevCanvas = document.createElement('canvas');
@@ -1332,13 +1334,58 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
 
         ctx.save();
         const layerAlpha = prevLayer.opacity !== undefined ? prevLayer.opacity : 1.0;
-        ctx.globalAlpha = Math.max(0.08, Math.min(1.0, baseAlpha * layerAlpha));
-        ctx.globalCompositeOperation = (isBase || !prevLayer.blendMode)
+        ctx.globalAlpha = Math.max(0.04, Math.min(1.0, baseAlpha * layerAlpha));
+        ctx.globalCompositeOperation = (isBase && !drewAny) || !prevLayer.blendMode
           ? 'source-over'
           : mapBlendModeToCompositeOperation(prevLayer.blendMode);
         ctx.drawImage(prevCanvas, 0, 0);
         ctx.restore();
+        drewAny = true;
       }
+      return drewAny;
+    };
+
+    const renderOnionSkins = (isBase: boolean): number => {
+      if (!toolSettings.onionSkin) return 0;
+
+      const backOpacity = toolSettings.onionSkinBackwardOpacity ?? toolSettings.onionSkinOpacity ?? 0.5;
+      const forwardOpacity = toolSettings.onionSkinForwardOpacity ?? 0.3;
+      const backRange = Math.max(0, Math.min(5, Math.round(toolSettings.onionSkinBackwardRange ?? 1)));
+      const forwardRange = Math.max(0, Math.min(5, Math.round(toolSettings.onionSkinForwardRange ?? 1)));
+
+      let ghostsDrawn = 0;
+
+      if (frames && typeof currentFrameIndex === 'number') {
+        for (let dist = backRange; dist >= 1; dist--) {
+          const target = frames[currentFrameIndex - dist];
+          if (!target) continue;
+          const falloff = 1 - (dist - 1) / (backRange + 1);
+          if (renderOnionFrame(target, backOpacity * falloff, isBase && ghostsDrawn === 0)) {
+            ghostsDrawn++;
+          }
+        }
+        for (let dist = forwardRange; dist >= 1; dist--) {
+          const target = frames[currentFrameIndex + dist];
+          if (!target) continue;
+          const falloff = 1 - (dist - 1) / (forwardRange + 1);
+          if (renderOnionFrame(target, forwardOpacity * falloff, isBase && ghostsDrawn === 0)) {
+            ghostsDrawn++;
+          }
+        }
+      } else {
+        if (backRange > 0 && previousFrame) {
+          if (renderOnionFrame(previousFrame, backOpacity, isBase && ghostsDrawn === 0)) {
+            ghostsDrawn++;
+          }
+        }
+        if (forwardRange > 0 && nextFrame) {
+          if (renderOnionFrame(nextFrame, forwardOpacity, isBase && ghostsDrawn === 0)) {
+            ghostsDrawn++;
+          }
+        }
+      }
+
+      return ghostsDrawn;
     };
 
     // Find the active layer index to insert onion skin beneath it
@@ -1356,10 +1403,9 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
       }
     }
 
-    // 2. Render ghosted previous frame beneath the active layer
-    if (toolSettings.onionSkin && previousFrame) {
-      renderOnionSkin(renderedCount === 0);
-      renderedCount++;
+    // 2. Render backward & forward ghosted frames beneath the active layer
+    if (toolSettings.onionSkin) {
+      renderedCount += renderOnionSkins(renderedCount === 0);
     }
 
     // 3. Render active layer and all layers above it
@@ -1370,7 +1416,22 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
         renderedCount++;
       }
     }
-  }, [currentFrame, previousFrame, width, height, activeLayerId, toolSettings.onionSkin, toolSettings.onionSkinOpacity]);
+  }, [
+    currentFrame,
+    previousFrame,
+    nextFrame,
+    frames,
+    currentFrameIndex,
+    width,
+    height,
+    activeLayerId,
+    toolSettings.onionSkin,
+    toolSettings.onionSkinOpacity,
+    toolSettings.onionSkinBackwardOpacity,
+    toolSettings.onionSkinForwardOpacity,
+    toolSettings.onionSkinBackwardRange,
+    toolSettings.onionSkinForwardRange
+  ]);
 
   // Overlay canvas render (grid, cursor brush preview, shape preview, symmetry lines, selection)
   const renderOverlay = useCallback(() => {
@@ -2526,6 +2587,114 @@ export const SpriteEditor2D: React.FC<SpriteEditor2DProps> = ({
             >
               <Compass className="w-3.5 h-3.5" />
               <span>{toolSettings.symmetryAngle || 0}°</span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Floating Onion Skin Settings HUD (when Onion Skinning is enabled) */}
+      {toolSettings.onionSkin && (
+        <div
+          className="absolute top-3 left-3 z-30 flex flex-col items-start gap-1 select-none"
+          onPointerDown={e => e.stopPropagation()}
+        >
+          {isOnionHudExpanded ? (
+            <div className="bg-slate-900/95 border border-slate-700/80 rounded-2xl p-2.5 shadow-2xl backdrop-blur-md text-xs text-slate-200 w-64 space-y-2">
+              <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
+                <div className="flex items-center gap-1.5 font-bold text-white text-[11px]">
+                  <Layers className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Onion Skinning</span>
+                </div>
+                <button
+                  onClick={() => setIsOnionHudExpanded(false)}
+                  title="Minimize Onion Skin Controls"
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-rose-300 font-medium">Backward Opacity</span>
+                  <span className="font-mono font-bold text-amber-400">
+                    {Math.round((toolSettings.onionSkinBackwardOpacity ?? toolSettings.onionSkinOpacity ?? 0.5) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={toolSettings.onionSkinBackwardOpacity ?? toolSettings.onionSkinOpacity ?? 0.5}
+                  onChange={e => onUpdateToolSettings?.({ onionSkinBackwardOpacity: parseFloat(e.target.value) })}
+                  className="w-full accent-rose-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg appearance-none"
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <span>Back Range</span>
+                  <div className="flex gap-1">
+                    {[0, 1, 2, 3, 4, 5].map(n => (
+                      <button
+                        key={n}
+                        onClick={() => onUpdateToolSettings?.({ onionSkinBackwardRange: n })}
+                        className={`px-1.5 py-0.5 rounded font-mono ${
+                          (toolSettings.onionSkinBackwardRange ?? 1) === n
+                            ? 'bg-rose-500 text-white font-bold'
+                            : 'bg-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1 pt-1.5 border-t border-slate-800">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-sky-300 font-medium">Forward Opacity</span>
+                  <span className="font-mono font-bold text-sky-400">
+                    {Math.round((toolSettings.onionSkinForwardOpacity ?? 0.3) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={toolSettings.onionSkinForwardOpacity ?? 0.3}
+                  onChange={e => onUpdateToolSettings?.({ onionSkinForwardOpacity: parseFloat(e.target.value) })}
+                  className="w-full accent-sky-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg appearance-none"
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <span>Forward Range</span>
+                  <div className="flex gap-1">
+                    {[0, 1, 2, 3, 4, 5].map(n => (
+                      <button
+                        key={n}
+                        onClick={() => onUpdateToolSettings?.({ onionSkinForwardRange: n })}
+                        className={`px-1.5 py-0.5 rounded font-mono ${
+                          (toolSettings.onionSkinForwardRange ?? 1) === n
+                            ? 'bg-sky-500 text-slate-950 font-bold'
+                            : 'bg-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setIsOnionHudExpanded(true)}
+              title="Expand Onion Skin Controls"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/40 text-amber-300 shadow-xl backdrop-blur-md active:scale-95 transition-all text-xs font-mono font-bold"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>-{toolSettings.onionSkinBackwardRange ?? 1} / +{toolSettings.onionSkinForwardRange ?? 1}</span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
             </button>
           )}

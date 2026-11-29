@@ -14,7 +14,9 @@ import {
   Camera,
   Gamepad2,
   SlidersHorizontal,
-  RotateCw
+  Sliders,
+  RotateCw,
+  Contrast
 } from 'lucide-react';
 import { useContinuousPress } from '../hooks/useContinuousPress';
 import { useVirtualJoystick } from '../hooks/useVirtualJoystick';
@@ -31,6 +33,10 @@ interface CameraNavigator3DProps {
   onToggleInspectMode: () => void;
   autoRotate?: boolean;
   onToggleAutoRotate?: () => void;
+  depthPreview?: boolean;
+  onToggleDepthPreview?: () => void;
+  showMaterialPanel?: boolean;
+  onToggleMaterialPanel?: () => void;
 }
 
 const VIEW_PRESETS: { id: ViewPreset; label: string }[] = [
@@ -51,7 +57,11 @@ export const CameraNavigator3D: React.FC<CameraNavigator3DProps> = ({
   isInspectMode,
   onToggleInspectMode,
   autoRotate = false,
-  onToggleAutoRotate
+  onToggleAutoRotate,
+  depthPreview = false,
+  onToggleDepthPreview,
+  showMaterialPanel = false,
+  onToggleMaterialPanel
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [navMode, setNavMode] = useState<'orbit' | 'pan'>('orbit');
@@ -334,6 +344,21 @@ export const CameraNavigator3D: React.FC<CameraNavigator3DProps> = ({
               </button>
             )}
           </div>
+
+          {onToggleDepthPreview && (
+            <button
+              onClick={onToggleDepthPreview}
+              aria-pressed={depthPreview}
+              className={`min-h-[40px] w-full flex items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all active:scale-95 ${
+                depthPreview
+                  ? 'bg-white text-slate-950 border-slate-200 shadow-sm'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+              }`}
+            >
+              <Contrast className="w-4 h-4" />
+              <span>Depth Preview {depthPreview ? 'ON' : 'OFF'}</span>
+            </button>
+          )}
         </div>
       ) : (
         /* Ultra-Clean Corner Camera Capsule (Solid surface over WebGL, 44px touch targets) */
@@ -354,6 +379,40 @@ export const CameraNavigator3D: React.FC<CameraNavigator3DProps> = ({
               </button>
             ))}
           </div>
+
+          {onToggleMaterialPanel && (
+            <button
+              onClick={onToggleMaterialPanel}
+              aria-pressed={showMaterialPanel}
+              title="Open Material Settings (Per-Color Metallic & Roughness)"
+              aria-label="Toggle Material Settings"
+              className={`h-11 md:h-9 px-2.5 flex items-center gap-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 whitespace-nowrap shrink-0 ${
+                showMaterialPanel
+                  ? 'bg-sky-500 text-white border-sky-400 shadow-sm'
+                  : 'bg-slate-800/80 text-slate-300 hover:text-white border-slate-700/70'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Materials</span>
+            </button>
+          )}
+
+          {onToggleDepthPreview && (
+            <button
+              onClick={onToggleDepthPreview}
+              aria-pressed={depthPreview}
+              title="Toggle Depth Preview (Grayscale Camera Distance Heatmap)"
+              aria-label="Toggle Depth Preview"
+              className={`h-11 md:h-9 px-2.5 flex items-center gap-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 whitespace-nowrap shrink-0 ${
+                depthPreview
+                  ? 'bg-slate-100 text-slate-950 border-white shadow-sm'
+                  : 'bg-slate-800/80 text-slate-300 hover:text-white border-slate-700/70'
+              }`}
+            >
+              <Contrast className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Depth Preview</span>
+            </button>
+          )}
 
           <button
             onClick={() => {

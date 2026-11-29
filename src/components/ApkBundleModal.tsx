@@ -17,7 +17,7 @@ import {
   FolderArchive
 } from 'lucide-react';
 import { downloadFile } from '../utils/exporters';
-import { downloadAppSourceZip } from '../utils/appSourceDownload';
+import { downloadAppSourceZip, downloadNativeAndroidZip } from '../utils/appSourceDownload';
 
 interface ApkBundleModalProps {
   onClose: () => void;
@@ -30,6 +30,7 @@ export const ApkBundleModal: React.FC<ApkBundleModalProps> = ({ onClose, onOpenG
   const [isPackaging, setIsPackaging] = useState<boolean>(false);
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
   const [isDownloadingFullZip, setIsDownloadingFullZip] = useState<boolean>(false);
+  const [isDownloadingNativeZip, setIsDownloadingNativeZip] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
@@ -386,6 +387,38 @@ Android creates a standalone native WebAPK on your device with hardware accelera
             >
               <Download className="w-4 h-4" />
               <span>{isDownloadingFullZip ? 'Creating ZIP...' : 'Download All Files (.zip)'}</span>
+            </button>
+          </div>
+
+          {/* Option 4B: Pure Native Kotlin / Jetpack Compose Android Studio Project */}
+          <div className="p-4 rounded-2xl bg-slate-950/80 border border-emerald-500/40 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-emerald-400" />
+                <span>Pure Native Android Project (Kotlin + Compose)</span>
+              </span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                100% Offline
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              Standalone Android Studio Gradle project featuring Jetpack Compose, Bresenham 2D Pixel Canvas, Median-Cut Quantizer, Filament 3D-to-2D Baker, and SAF ZIP Exporter.
+            </p>
+            <button
+              disabled={isDownloadingNativeZip}
+              onClick={async () => {
+                if (isDownloadingNativeZip) return;
+                setIsDownloadingNativeZip(true);
+                try {
+                  await downloadNativeAndroidZip();
+                } finally {
+                  setIsDownloadingNativeZip(false);
+                }
+              }}
+              className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-all disabled:opacity-50 active:scale-95"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isDownloadingNativeZip ? 'Packaging Native Project...' : 'Download Native Kotlin/Compose (.zip)'}</span>
             </button>
           </div>
 

@@ -144,6 +144,11 @@ export interface ToolPreset {
 
 export type BrushOverlayMode = 'normal' | 'alpha-lock' | 'overlay' | 'screen' | 'multiply';
 
+export interface VoxelMaterialProperties {
+  metallic: number;  // 0.0 (dielectric) to 1.0 (full conductor)
+  roughness: number; // 0.04 (mirror gloss) to 1.0 (diffuse matte)
+}
+
 export interface ToolSettings {
   brushSize: number;
   brushHardness?: number; // 0.1 (soft feathered edge) to 1.0 (crisp pixel edge)
@@ -177,6 +182,10 @@ export interface ToolSettings {
   tileGridSize: number;
   onionSkin: boolean;
   onionSkinOpacity: number;
+  onionSkinBackwardOpacity?: number;
+  onionSkinForwardOpacity?: number;
+  onionSkinBackwardRange?: number;
+  onionSkinForwardRange?: number;
   activeColor: string;
   secondaryColor: string;
   touchSensitivity: number;
@@ -192,6 +201,8 @@ export interface ToolSettings {
   voxelSliceY?: number;
   voxelShowGrid?: boolean;
   voxelAutoRotate?: boolean;
+  voxelDepthPreview?: boolean;
+  voxelMaterials?: Record<string, VoxelMaterialProperties>;
 }
 
 export interface LayoutSettings {
