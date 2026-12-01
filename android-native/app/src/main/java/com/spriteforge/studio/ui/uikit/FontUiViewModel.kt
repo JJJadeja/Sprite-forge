@@ -219,7 +219,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 val atlasPixels = IntArray(atlasW * atlasH)
 
                 val fntSb = StringBuilder()
-                fntSb.append("info face=\"SpriteForgePixel\" size=8 bold=0 italic=0 charset=\"\" unicode=1 stretchH=100 smooth=0 aa=0 padding=1,1,1,1 spacing=0,0\n")
+                fntSb.append("info face=\"ShilpyPixPixel\" size=8 bold=0 italic=0 charset=\"\" unicode=1 stretchH=100 smooth=0 aa=0 padding=1,1,1,1 spacing=0,0\n")
                 fntSb.append("common lineHeight=$cellSize base=8 scaleW=$atlasW scaleH=$atlasH pages=1 packed=0\n")
                 fntSb.append("page id=0 file=\"font_atlas.png\"\n")
                 fntSb.append("chars count=${BUILTIN_FONT_CHARS.size + 1}\n")
@@ -389,7 +389,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 val n = st.panelSize
                 val bmp = Bitmap.createBitmap(st.panelPixels, n, n, Bitmap.Config.ARGB_8888)
                 val metaJson = JSONObject().apply {
-                    put("app", "SpriteForge Native Studio")
+                    put("app", "ShilpyPix Native Studio")
                     put("width", n)
                     put("height", n)
                     put("patchMarginLeft", st.insetMargin)

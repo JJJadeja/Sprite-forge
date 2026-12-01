@@ -82,7 +82,7 @@ export const ApkBundleModal: React.FC<ApkBundleModalProps> = ({ onClose, onOpenG
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="SpriteForge Studio"
+        android:label="ShilpyPix"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
@@ -103,7 +103,7 @@ export const ApkBundleModal: React.FC<ApkBundleModalProps> = ({ onClose, onOpenG
 
     const capacitorConfigJson = JSON.stringify({
       appId: "com.spriteforge.studio",
-      appName: "SpriteForge Studio",
+      appName: "ShilpyPix",
       webDir: "dist",
       bundledWebRuntime: false,
       plugins: {
@@ -114,7 +114,7 @@ export const ApkBundleModal: React.FC<ApkBundleModalProps> = ({ onClose, onOpenG
       }
     }, null, 2);
 
-    const gradleBuildScript = `// Top-level build file for SpriteForge Android Test Package
+    const gradleBuildScript = `// Top-level build file for ShilpyPix Android Test Package
 apply plugin: 'com.android.application'
 
 android {
@@ -146,9 +146,9 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.10.0'
 }`;
 
-    const readmeInstructions = `# SpriteForge Mobile Test & APK Bundle
+    const readmeInstructions = `# ShilpyPix Mobile Test & APK Bundle
 
-This bundle contains all configs and manifests to test and build SpriteForge as a native Android APK:
+This bundle contains all configs and manifests to test and build ShilpyPix as a native Android APK:
 
 ## Option 1: Instant WebAPK Testing (Fastest)
 1. Open this app's URL on your Android device (Google Chrome).
@@ -366,11 +366,11 @@ Android creates a standalone native WebAPK on your device with hardware accelera
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-white flex items-center gap-1.5">
                 <FolderArchive className="w-4 h-4 text-sky-400" />
-                <span>Download Full SpriteForge App (.zip)</span>
+                <span>Download Full ShilpyPix App (.zip)</span>
               </span>
             </div>
             <p className="text-[11px] text-slate-300 leading-relaxed">
-              Downloads every SpriteForge file and folder (<code className="text-sky-300">src/</code>, <code className="text-sky-300">public/</code>, <code className="text-sky-300">package.json</code>, <code className="text-sky-300">capacitor.config.json</code>, workflows) in one ZIP archive.
+              Downloads every ShilpyPix file and folder (<code className="text-sky-300">src/</code>, <code className="text-sky-300">public/</code>, <code className="text-sky-300">package.json</code>, <code className="text-sky-300">capacitor.config.json</code>, workflows) in one ZIP archive.
             </p>
             <button
               disabled={isDownloadingFullZip}

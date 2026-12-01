@@ -41,7 +41,7 @@ jobs:
       - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: SpriteForge-Native-Compose-APK
+          name: ShilpyPix-Native-Compose-APK
           path: android-native/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
@@ -50,7 +50,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: native-android-${{ github.run_number }}
-          name: "SpriteForge Native Kotlin APK #${{ github.run_number }}"
+          name: "ShilpyPix Native Kotlin APK #${{ github.run_number }}"
           body: "100% offline Jetpack Compose + Filament 3D Baker APK built from android-native/."
           files: android-native/app/build/outputs/apk/debug/app-debug.apk
         env:

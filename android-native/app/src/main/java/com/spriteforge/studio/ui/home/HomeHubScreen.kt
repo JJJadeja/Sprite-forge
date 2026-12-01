@@ -113,7 +113,7 @@ fun HomeHubScreen(
                     ),
                     title = {
                         Column {
-                            Text("SpriteForge Studio", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("ShilpyPix Studio", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 text = "${state.projects2D.size} sprites · ${state.models3D.size} voxel models · Offline",
                                 fontSize = 11.sp,

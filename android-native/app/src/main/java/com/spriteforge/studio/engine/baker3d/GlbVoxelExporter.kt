@@ -310,7 +310,7 @@ object GlbVoxelExporter {
         val gltfJson = JSONObject().apply {
             put("asset", JSONObject().apply {
                 put("version", "2.0")
-                put("generator", "SpriteForge Native Kotlin GLB Exporter")
+                put("generator", "ShilpyPix Native Kotlin GLB Exporter")
             })
             put("scene", 0)
             put("scenes", JSONArray().put(JSONObject().put("nodes", JSONArray().put(0))))

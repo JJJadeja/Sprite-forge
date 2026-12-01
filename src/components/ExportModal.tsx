@@ -162,7 +162,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           showNotification('Project loaded successfully!');
           onClose();
         } else {
-          alert('Invalid SpriteForge project file format.');
+          alert('Invalid ShilpyPix project file format.');
         }
       } catch (err) {
         alert('Could not parse JSON file.');

@@ -9,7 +9,7 @@ enum class CameraPreset(val label: String, val pitchDeg: Float, val yawOffsetDeg
 }
 
 enum class EngineExportFormat(val label: String, val fileSuffix: String) {
-    SPRITEFORGE_JSON("SpriteForge JSON", "_atlas.json"),
+    SPRITEFORGE_JSON("ShilpyPix JSON", "_atlas.json"),
     GODOT_TRES("Godot .tres", "_frames.tres"),
     UNITY_JSON("Unity JSON", "_unity.json"),
     PHASER_JSON("Phaser 3 JSON", "_phaser.json"),

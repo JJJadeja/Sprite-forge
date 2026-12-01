@@ -221,7 +221,7 @@ export function generateOBJ(voxels: Voxel[], assetName: string = 'SpriteAsset'):
   ];
 
   const objLines: string[] = [
-    `# SpriteForge 3D OBJ Exporter`,
+    `# ShilpyPix 3D OBJ Exporter`,
     `# Created for Game Engines (Unity, Unreal, Godot, Blender)`,
     `mtllib ${assetName}.mtl`,
     `o ${assetName}`
@@ -271,7 +271,7 @@ export function generateOBJ(voxels: Voxel[], assetName: string = 'SpriteAsset'):
 
   // Generate MTL file
   const mtlLines: string[] = [
-    `# SpriteForge Material Library`,
+    `# ShilpyPix Material Library`,
     `# Standard Diffuse / Specular Colors`
   ];
 
@@ -410,13 +410,13 @@ export function generateFBX(voxels: Voxel[], assetName: string = 'SpriteAsset'):
   };
 
   const fbxContent = `; FBX 7.4.0 project file
-; Created by SpriteForge 2D & 3D Game Asset Studio
+; Created by ShilpyPix 2D & 3D Game Asset Studio
 ; Compatible with Unity, Unreal Engine, Godot, Blender
 
 FBXHeaderExtension:  {
 \tFBXHeaderVersion: 1003
 \tFBXVersion: 7400
-\tCreator: "SpriteForge Studio"
+\tCreator: "ShilpyPix Studio"
 }
 
 GlobalSettings:  {

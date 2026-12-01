@@ -83,7 +83,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     try {
       await downloadAppSourceZip();
     } catch (err) {
-      console.error('Failed to download SpriteForge ZIP:', err);
+      console.error('Failed to download ShilpyPix ZIP:', err);
     } finally {
       setIsDownloadingZip(false);
     }
@@ -169,12 +169,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* Studio Top Bar */}
       <div className="h-14 px-4 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-md">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-sky-500 flex items-center justify-center shadow-md shadow-sky-500/20 text-white font-bold text-sm shrink-0">
-            SF
-          </div>
+          <img
+            src="/icon.svg"
+            alt="ShilpyPix Logo"
+            className="w-9 h-9 rounded-xl shadow-md shadow-sky-500/20 border border-slate-700/80 shrink-0"
+          />
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">SpriteForge</h1>
-            <p className="text-[11px] text-slate-400 truncate">Sprite & Voxel Studio</p>
+            <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">ShilpyPix</h1>
+            <p className="text-[11px] text-slate-400 truncate">2D Sprite &amp; 3D Voxel Studio</p>
           </div>
         </div>
 
@@ -203,8 +205,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <button
             onClick={handleDownloadAppZip}
             disabled={isDownloadingZip}
-            title="Download full SpriteForge app codebase (.zip)"
-            aria-label="Download SpriteForge App ZIP"
+            title="Download full ShilpyPix app codebase (.zip)"
+            aria-label="Download ShilpyPix App ZIP"
             className="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 border border-slate-700 text-sky-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all whitespace-nowrap"
           >
             <FolderArchive className="w-4 h-4 text-sky-400" />
@@ -215,7 +217,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {onOpenGitHubPush && (
             <button
               onClick={onOpenGitHubPush}
-              title="Connect & Push SpriteForge to GitHub"
+              title="Connect & Push ShilpyPix to GitHub"
               aria-label="Connect and Push to GitHub"
               className="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all whitespace-nowrap"
             >

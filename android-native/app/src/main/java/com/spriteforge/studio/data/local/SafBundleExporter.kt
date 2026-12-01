@@ -247,7 +247,7 @@ object SafBundleExporter {
                 put(
                     "meta",
                     JSONObject().apply {
-                        put("app", "SpriteForge Native Studio")
+                        put("app", "ShilpyPix Native Studio")
                         put("version", "1.0")
                         put("image", imageFileName)
                         put("format", "RGBA8888")
@@ -348,7 +348,7 @@ object SafBundleExporter {
             sb.append("]\n")
             val annotatedFrames = meta.frames.filter { it.pivotX != null || it.boxes.isNotEmpty() || it.sockets.isNotEmpty() }
             if (annotatedFrames.isNotEmpty()) {
-                sb.append("\n; SpriteForge Gameplay Annotations\n")
+                sb.append("\n; ShilpyPix Gameplay Annotations\n")
                 annotatedFrames.forEach { f ->
                     val pivotLabel = if (f.pivotX != null && f.pivotY != null) "pivot=(${f.pivotX},${f.pivotY})" else ""
                     val boxLabel = f.boxes.joinToString(",") { "${it.kind.name}:${it.name}[${it.x},${it.y},${it.w},${it.h}]" }
@@ -406,7 +406,7 @@ object SafBundleExporter {
             JSONObject().apply {
                 put("textures", texturesArr)
                 put("meta", JSONObject().apply {
-                    put("app", "SpriteForge Native Studio")
+                    put("app", "ShilpyPix Native Studio")
                     put("version", "3.0")
                     put("trimmedAtlas", meta.trimmedAtlas)
                 })
@@ -479,7 +479,7 @@ object SafBundleExporter {
                 )
             }
             JSONObject().apply {
-                put("app", "SpriteForge Native Studio")
+                put("app", "ShilpyPix Native Studio")
                 put("engine", "GameMaker")
                 put("image", imageFileName)
                 put("frameCount", meta.frames.size)

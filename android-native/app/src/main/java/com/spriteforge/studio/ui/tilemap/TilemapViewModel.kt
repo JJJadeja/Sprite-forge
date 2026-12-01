@@ -683,7 +683,7 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         return JSONObject().apply {
-            put("app", "SpriteForge Native Studio")
+            put("app", "ShilpyPix Native Studio")
             put("gridWidth", gridSize)
             put("gridHeight", gridSize)
             put("tileSizePx", cellPx)
@@ -734,7 +734,7 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<map version=\"1.10\" tiledversion=\"1.10.2\" orientation=\"orthogonal\" renderorder=\"right-down\" width=\"$gridSize\" height=\"$gridSize\" tilewidth=\"$cellPx\" tileheight=\"$cellPx\" infinite=\"0\" nextlayerid=\"4\" nextobjectid=\"1\">\n")
-        sb.append(" <tileset firstgid=\"1\" name=\"SpriteForgePalette\" tilewidth=\"$cellPx\" tileheight=\"$cellPx\" tilecount=\"${palette.size + 1}\" columns=\"${(palette.size + 1).coerceAtLeast(1)}\">\n")
+        sb.append(" <tileset firstgid=\"1\" name=\"ShilpyPixPalette\" tilewidth=\"$cellPx\" tileheight=\"$cellPx\" tilecount=\"${palette.size + 1}\" columns=\"${(palette.size + 1).coerceAtLeast(1)}\">\n")
         palette.forEachIndexed { idx, entry ->
             val safeName = entry.name.replace("\"", "'").replace("&", "&amp;")
             sb.append("  <tile id=\"$idx\" type=\"$safeName\"/>\n")

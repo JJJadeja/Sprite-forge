@@ -38,7 +38,7 @@ jobs:
       - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: SpriteForge-Native-Kotlin-APK
+          name: ShilpyPix-Native-Kotlin-APK
           path: android-native/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
@@ -47,9 +47,9 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: native-apk-${{ github.run_number }}
-          name: "SpriteForge Pure Native Android APK #${{ github.run_number }}"
+          name: "ShilpyPix Pure Native Android APK #${{ github.run_number }}"
           body: |
-            ### SpriteForge Pure Native Android (Kotlin + Jetpack Compose)
+            ### ShilpyPix Pure Native Android (Kotlin + Jetpack Compose)
             - 100% Offline, zero WebView / zero Capacitor wrapper.
             - Built directly from `android-native/` using Filament 3D Baker, 2D Pixel Canvas, and Jetpack Compose Material 3.
             - Download `app-debug.apk` below to install on your Android device.

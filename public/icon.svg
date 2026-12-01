@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <defs>
+    <linearGradient id="sp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090D1A" />
+      <stop offset="100%" stop-color="#111827" />
+    </linearGradient>
+    <linearGradient id="sp-chisel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+
+  <!-- Base rounded canvas -->
+  <rect width="108" height="108" rx="24" fill="url(#sp-bg)" />
+
+  <!-- Subtle drafting grid -->
+  <path
+    d="M18 36h72M18 54h72M18 72h72M36 18v72M54 18v72M72 18v72"
+    stroke="#1E293B"
+    stroke-width="1.2"
+    fill="none"
+  />
+
+  <!-- Inner hexagonal studio frame -->
+  <path
+    d="M54 12 L94 35 L94 73 L54 96 L14 73 L14 35 Z"
+    fill="#0F172A"
+    fill-opacity="0.85"
+    stroke="#1E293B"
+    stroke-width="1.5"
+  />
+
+  <!-- Isometric Voxel Cube -->
+  <!-- Top face -->
+  <path d="M50 42 L68 52 L50 62 L32 52 Z" fill="#38BDF8" />
+  <!-- Left face -->
+  <path d="M32 52 L50 62 L50 82 L32 72 Z" fill="#0284C7" />
+  <!-- Right face -->
+  <path d="M50 62 L68 52 L68 72 L50 82 Z" fill="#0369A1" />
+
+  <!-- Carved top-corner recess -->
+  <path d="M50 42 L59 47 L50 52 L41 47 Z" fill="#0F172A" />
+  <path d="M50 42 L59 47 L50 52 L41 47 Z" fill="none" stroke="#7DD3FC" stroke-width="1" />
+
+  <!-- Pixel accents on faces -->
+  <path d="M36 60 L42 63 L42 69 L36 66 Z" fill="#E0F2FE" />
+  <path d="M58 63 L64 60 L64 66 L58 69 Z" fill="#7DD3FC" />
+
+  <!-- Shilpi Sculptor Chisel (diagonal from top-right to carve point) -->
+  <!-- Handle -->
+  <path d="M74 23 L81 30 L64 47 L57 40 Z" fill="url(#sp-chisel)" />
+  <!-- Collar -->
+  <path d="M57 40 L64 47 L61 50 L54 43 Z" fill="#94A3B8" />
+  <!-- Metallic blade nib -->
+  <path d="M54 43 L61 50 L50 52 Z" fill="#F8FAFC" />
+
+  <!-- Golden Bindu Spark at carve point + floating carved pixel chips -->
+  <path d="M50 46 L54 50 L50 54 L46 50 Z" fill="#FACC15" />
+  <rect x="35" y="34" width="5" height="5" rx="1" fill="#FBBF24" />
+  <rect x="72" y="45" width="5" height="5" rx="1" fill="#38BDF8" />
+</svg>

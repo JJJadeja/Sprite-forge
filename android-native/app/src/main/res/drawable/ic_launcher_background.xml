@@ -4,12 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep midnight indigo canvas -->
     <path
-        android:fillColor="#020617"
+        android:fillColor="#090D1A"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Geometric hexagon studio frame -->
     <path
         android:fillColor="#0F172A"
-        android:pathData="M54,10 L98,35 L98,73 L54,98 L10,73 L10,35 Z" />
+        android:pathData="M54,12 L94,35 L94,73 L54,96 L14,73 L14,35 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#1E293B" />
+    <!-- Subtle pixel drafting grid -->
     <path
         android:pathData="M18,36h72M18,54h72M18,72h72M36,18v72M54,18v72M72,18v72"
         android:strokeWidth="1"

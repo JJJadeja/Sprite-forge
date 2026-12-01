@@ -264,7 +264,7 @@ function renderPopupCallbackHtml(payload: Record<string, unknown>, title: string
       if (!sentToOpener) {
         var el = document.getElementById('status-msg');
         if (el && payload && payload.type === 'GITHUB_OAUTH_SUCCESS') {
-          el.textContent = 'Connected! Switch back to your SpriteForge tab and tap Refresh.';
+          el.textContent = 'Connected! Switch back to your ShilpyPix tab and tap Refresh.';
         }
       }
       setTimeout(function () {
@@ -285,7 +285,7 @@ async function githubApiRequest<T>(
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token}`,
-    'User-Agent': 'SpriteForge-Studio',
+    'User-Agent': 'ShilpyPix-Studio',
     'X-GitHub-Api-Version': '2022-11-28',
   };
   if (options.body !== undefined) {
@@ -545,7 +545,7 @@ async function startServer(): Promise<void> {
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
-          'User-Agent': 'SpriteForge-Studio',
+          'User-Agent': 'ShilpyPix-Studio',
         },
         body: JSON.stringify({
           client_id: creds.clientId,
@@ -625,7 +625,7 @@ async function startServer(): Promise<void> {
             hasWorkflowScope: scopes.includes('workflow'),
           },
           'Connected to GitHub',
-          `Signed in as @${user.login}. Returning to SpriteForge...`
+          `Signed in as @${user.login}. Returning to ShilpyPix...`
         )
       );
     } catch (err) {
@@ -756,7 +756,7 @@ async function startServer(): Promise<void> {
     const isPrivate = Boolean(body.isPrivate);
     const includeWorkflows = body.includeWorkflows !== false;
     const rawMsg = typeof body.commitMessage === 'string' ? body.commitMessage.trim() : '';
-    const commitMessage = rawMsg.slice(0, 200) || 'Push SpriteForge Studio app source';
+    const commitMessage = rawMsg.slice(0, 200) || 'Push ShilpyPix Studio app source';
 
     if (!isValidRepoName(repoName)) {
       res.status(400).json({

@@ -96,12 +96,12 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
   const [loadingRepos, setLoadingRepos] = useState(false);
 
   const [repoMode, setRepoMode] = useState<'new' | 'existing'>('new');
-  const [repoName, setRepoName] = useState('spriteforge-studio');
+  const [repoName, setRepoName] = useState('shilpypix-studio');
   const [selectedExistingKey, setSelectedExistingKey] = useState('');
   const [branch, setBranch] = useState('main');
   const [isPrivate, setIsPrivate] = useState(false);
   const [includeWorkflows, setIncludeWorkflows] = useState(true);
-  const [commitMessage, setCommitMessage] = useState('Push SpriteForge Studio app source');
+  const [commitMessage, setCommitMessage] = useState('Push ShilpyPix Studio app source');
 
   const [isPushing, setIsPushing] = useState(false);
   const [pushProgress, setPushProgress] = useState(0);
@@ -174,7 +174,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           fetchRepos(activeSid);
         }
       } catch {
-        setErrorMsg('Could not reach the SpriteForge server. Try refreshing the page.');
+        setErrorMsg('Could not reach the ShilpyPix server. Try refreshing the page.');
       } finally {
         setLoadingStatus(false);
       }
@@ -243,7 +243,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
       const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
       const popup = window.open(
         data.url,
-        'spriteforge_github_oauth',
+        'shilpypix_github_oauth',
         `width=${width},height=${height},left=${left},top=${top},noopener=no`
       );
 
@@ -326,7 +326,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           branch: branch.trim() || 'main',
           isPrivate,
           includeWorkflows: useWorkflows,
-          commitMessage: commitMessage.trim() || 'Push SpriteForge Studio app source',
+          commitMessage: commitMessage.trim() || 'Push ShilpyPix Studio app source',
         }),
       });
 
@@ -447,7 +447,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white">Connect & Push to GitHub</h2>
-              <p className="text-xs text-slate-400">Push full SpriteForge app codebase directly</p>
+              <p className="text-xs text-slate-400">Push full ShilpyPix app codebase directly</p>
             </div>
           </div>
 
@@ -501,7 +501,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                   <span>Add GitHub OAuth Secrets</span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  To authorize GitHub login from SpriteForge, add your OAuth App credentials in AI Studio{' '}
+                  To authorize GitHub login from ShilpyPix, add your OAuth App credentials in AI Studio{' '}
                   <strong className="text-white">Settings → Secrets</strong>:
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 pt-1 text-[11px] font-mono">
@@ -551,9 +551,9 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
             /* Step 2: Connect GitHub Account */
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <h3 className="text-sm font-bold text-white">Authorize SpriteForge on GitHub</h3>
+                <h3 className="text-sm font-bold text-white">Authorize ShilpyPix on GitHub</h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Connect your GitHub account to create a repository or push all SpriteForge source files, assets, and Android APK CI workflows in one tap.
+                  Connect your GitHub account to create a repository or push all ShilpyPix source files, assets, and Android APK CI workflows in one tap.
                 </p>
               </div>
 
@@ -734,7 +734,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                       type="text"
                       value={repoName}
                       onChange={e => setRepoName(e.target.value)}
-                      placeholder="spriteforge-studio"
+                      placeholder="shilpypix-studio"
                       className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-sky-500"
                     />
                   </div>
@@ -829,7 +829,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                     type="text"
                     value={commitMessage}
                     onChange={e => setCommitMessage(e.target.value)}
-                    placeholder="Push SpriteForge Studio app source"
+                    placeholder="Push ShilpyPix Studio app source"
                     className="w-full px-3 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-sky-500"
                   />
                 </div>
