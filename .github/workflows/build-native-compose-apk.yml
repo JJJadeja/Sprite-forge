@@ -59,15 +59,31 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Native Debug APK
+      - name: Cache Consistent CI Signing Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: shilpypix-debug-keystore-v1
+
+      - name: Ensure Signing Keystore Exists
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -noprompt -v -keystore ~/.android/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Minified Native APK
         working-directory: android-native
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleRelease --no-daemon
 
       - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v6
         with:
           name: ShilpyPix-Native-Compose-APK
-          path: android-native/app/build/outputs/apk/debug/app-debug.apk
+          path: android-native/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Create Release with Native APK
@@ -77,6 +93,6 @@ jobs:
           tag_name: native-android-${{ github.run_number }}
           name: "ShilpyPix Native Kotlin APK #${{ github.run_number }}"
           body: "100% offline Jetpack Compose + Filament 3D Baker APK built from android-native/."
-          files: android-native/app/build/outputs/apk/debug/app-debug.apk
+          files: android-native/app/build/outputs/apk/release/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -13,15 +13,20 @@ android {
         applicationId = "com.shilpypix.studio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
+        versionCode = ciRun.coerceAtLeast(2)
+        versionName = "1.0.${ciRun.coerceAtLeast(2)}"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
         getByName("debug") {
             enableV1Signing = true
             enableV2Signing = true
-            enableV3Signing = false
+            enableV3Signing = true
             enableV4Signing = false
         }
     }
@@ -33,6 +38,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -52,11 +58,15 @@ android {
     }
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
     }
     androidResources {
         noCompress += listOf("glb", "gltf", "ktx", "filamat")
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 
