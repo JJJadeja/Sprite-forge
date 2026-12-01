@@ -8,8 +8,6 @@ import {
   RefreshCw,
   LogOut,
   Lock,
-  Globe,
-  FolderGit2,
   GitBranch,
   UploadCloud,
   AlertCircle,
@@ -21,15 +19,6 @@ interface GitHubUser {
   login: string;
   name: string | null;
   avatarUrl: string;
-  htmlUrl: string;
-}
-
-interface RepoSummary {
-  name: string;
-  fullName: string;
-  owner: string;
-  defaultBranch: string;
-  private: boolean;
   htmlUrl: string;
 }
 
@@ -92,14 +81,8 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
   const [blockedAuthUrl, setBlockedAuthUrl] = useState<string | null>(null);
   const [copiedCallback, setCopiedCallback] = useState(false);
 
-  const [repos, setRepos] = useState<RepoSummary[]>([]);
-  const [loadingRepos, setLoadingRepos] = useState(false);
-
-  const [repoMode, setRepoMode] = useState<'new' | 'existing'>('new');
-  const [repoName, setRepoName] = useState('shilpypix-studio');
-  const [selectedExistingKey, setSelectedExistingKey] = useState('');
+  const [fixedRepoName, setFixedRepoName] = useState('Sprite-forge');
   const [branch, setBranch] = useState('main');
-  const [isPrivate, setIsPrivate] = useState(false);
   const [includeWorkflows, setIncludeWorkflows] = useState(true);
   const [commitMessage, setCommitMessage] = useState('Push ShilpyPix Studio app source');
 
@@ -123,29 +106,6 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
     []
   );
 
-  const fetchRepos = useCallback(
-    async (sid: string | null) => {
-      setLoadingRepos(true);
-      try {
-        const res = await fetch('/api/github/repos', {
-          headers: authHeaders(sid),
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as { repos?: RepoSummary[] };
-        const list = Array.isArray(data.repos) ? data.repos : [];
-        setRepos(list);
-        if (list.length > 0) {
-          setSelectedExistingKey(prev => prev || list[0].fullName);
-        }
-      } catch {
-        // Non-blocking
-      } finally {
-        setLoadingRepos(false);
-      }
-    },
-    [authHeaders]
-  );
-
   const loadStatus = useCallback(
     async (sidOverride?: string | null) => {
       const activeSid = sidOverride !== undefined ? sidOverride : sessionId;
@@ -160,6 +120,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           connected: boolean;
           hasWorkflowScope?: boolean;
           callbackUrl: string;
+          fixedRepoName?: string;
           user: GitHubUser | null;
         }>(res);
         if (!data) {
@@ -169,17 +130,17 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
         setConnected(Boolean(data.connected));
         setHasWorkflowScope(data.connected ? Boolean(data.hasWorkflowScope) : true);
         setCallbackUrl(data.callbackUrl || `${window.location.origin}/auth/callback`);
-        setUser(data.user || null);
-        if (data.connected) {
-          fetchRepos(activeSid);
+        if (data.fixedRepoName) {
+          setFixedRepoName(data.fixedRepoName);
         }
+        setUser(data.user || null);
       } catch {
         setErrorMsg('Could not reach the ShilpyPix server. Try refreshing the page.');
       } finally {
         setLoadingStatus(false);
       }
     },
-    [sessionId, authHeaders, fetchRepos]
+    [sessionId, authHeaders]
   );
 
   useEffect(() => {
@@ -210,7 +171,6 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           setUser(payload.user);
           setConnected(true);
           setHasWorkflowScope(Boolean(payload.hasWorkflowScope));
-          fetchRepos(payload.sessionId);
         } else {
           loadStatus(payload.sessionId);
         }
@@ -222,7 +182,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [onSessionChange, fetchRepos, loadStatus]);
+  }, [onSessionChange, loadStatus]);
 
   const handleConnectGitHub = async () => {
     setErrorMsg(null);
@@ -269,16 +229,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
     onSessionChange(null);
     setConnected(false);
     setUser(null);
-    setRepos([]);
     setPushResult(null);
-  };
-
-  const handleSelectExistingRepo = (fullName: string) => {
-    setSelectedExistingKey(fullName);
-    const match = repos.find(r => r.fullName === fullName);
-    if (match) {
-      setBranch(match.defaultBranch || 'main');
-    }
   };
 
   const handlePush = async (includeWorkflowsOverride?: boolean) => {
@@ -292,22 +243,6 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
     setNeedsWorkflowReconnect(false);
     setPushResult(null);
 
-    let targetRepoName = repoName.trim();
-    let targetOwner = user?.login || '';
-
-    if (repoMode === 'existing') {
-      const selected = repos.find(r => r.fullName === selectedExistingKey);
-      if (!selected) {
-        setErrorMsg('Please select a destination repository.');
-        return;
-      }
-      targetRepoName = selected.name;
-      targetOwner = selected.owner;
-    } else if (!targetRepoName) {
-      setErrorMsg('Please enter a repository name.');
-      return;
-    }
-
     setIsPushing(true);
     setPushProgress(5);
     setPushStatusText('Starting GitHub push...');
@@ -320,11 +255,10 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          mode: repoMode,
-          repoName: targetRepoName,
-          owner: targetOwner,
+          mode: 'fixed',
+          repoName: fixedRepoName,
+          owner: user?.login || '',
           branch: branch.trim() || 'main',
-          isPrivate,
           includeWorkflows: useWorkflows,
           commitMessage: commitMessage.trim() || 'Push ShilpyPix Studio app source',
         }),
@@ -394,7 +328,6 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
 
           if (job.status === 'completed' && job.result) {
             setPushResult(job.result);
-            fetchRepos(sessionId);
             return;
           }
 
@@ -419,7 +352,6 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
       // Direct result fallback
       if (data.repoUrl) {
         setPushResult(data);
-        fetchRepos(sessionId);
       }
     } catch (err) {
       const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
@@ -698,114 +630,19 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                 </div>
               )}
 
-              {/* New vs Existing Repo Switch */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-950 border border-slate-800">
-                <button
-                  onClick={() => setRepoMode('new')}
-                  className={`min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                    repoMode === 'new'
-                      ? 'bg-sky-500 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <FolderGit2 className="w-3.5 h-3.5" />
-                  <span>New Repository</span>
-                </button>
-                <button
-                  onClick={() => setRepoMode('existing')}
-                  className={`min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                    repoMode === 'existing'
-                      ? 'bg-sky-500 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Github className="w-3.5 h-3.5" />
-                  <span>Existing Repo</span>
-                </button>
+              {/* Fixed Target Repository (no repo selection) */}
+              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-slate-400">Target Repository</div>
+                  <div className="text-xs font-mono font-bold text-white truncate mt-0.5">
+                    {user?.login ? `${user.login}/${fixedRepoName}` : fixedRepoName}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] font-semibold text-slate-300 flex items-center gap-1 shrink-0">
+                  <Lock className="w-3 h-3 text-sky-400" />
+                  <span>Fixed</span>
+                </span>
               </div>
-
-              {repoMode === 'new' ? (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Repository Name
-                    </label>
-                    <input
-                      type="text"
-                      value={repoName}
-                      onChange={e => setRepoName(e.target.value)}
-                      placeholder="shilpypix-studio"
-                      className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-sky-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Visibility
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => setIsPrivate(false)}
-                        className={`min-h-[40px] rounded-2xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                          !isPrivate
-                            ? 'bg-sky-500/15 border-sky-500 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>Public</span>
-                      </button>
-                      <button
-                        onClick={() => setIsPrivate(true)}
-                        className={`min-h-[40px] rounded-2xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                          isPrivate
-                            ? 'bg-sky-500/15 border-sky-500 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>Private</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-semibold text-slate-300">
-                      Choose Repository
-                    </label>
-                    <button
-                      onClick={() => fetchRepos(sessionId)}
-                      disabled={loadingRepos}
-                      className="text-[11px] text-sky-400 hover:text-sky-300 flex items-center gap-1"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${loadingRepos ? 'animate-spin' : ''}`} />
-                      <span>Refresh</span>
-                    </button>
-                  </div>
-
-                  {repos.length > 0 ? (
-                    <select
-                      value={selectedExistingKey}
-                      onChange={e => handleSelectExistingRepo(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-sky-500"
-                    >
-                      {repos.map(r => (
-                        <option key={r.fullName} value={r.fullName}>
-                          {r.fullName} {r.private ? '(Private)' : '(Public)'}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
-                      {loadingRepos
-                        ? 'Loading your repositories...'
-                        : 'No repositories found yet. Switch to New Repository to create one.'}
-                    </div>
-                  )}
-                </div>
-              )}
 
               {/* Branch & Commit Message */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -872,7 +709,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
 
               <button
                 onClick={() => handlePush()}
-                disabled={isPushing || (repoMode === 'existing' && repos.length === 0)}
+                disabled={isPushing}
                 className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 active:scale-95 transition-all"
               >
                 {isPushing ? (

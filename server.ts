@@ -71,6 +71,7 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PUSH_JOB_TTL_MS = 30 * 60 * 1000;
 const SESSION_COOKIE_NAME = 'sf_gh_session';
+const FIXED_GITHUB_REPO = (process.env.GITHUB_FIXED_REPO || 'Sprite-forge').trim() || 'Sprite-forge';
 
 const IGNORED_DIRS = new Set([
   'node_modules',
@@ -457,6 +458,7 @@ async function startServer(): Promise<void> {
       connected: Boolean(active),
       hasWorkflowScope: active ? active.entry.scopes.includes('workflow') : false,
       callbackUrl,
+      fixedRepoName: FIXED_GITHUB_REPO,
       user: active ? active.entry.user : null,
     });
   });
@@ -745,12 +747,8 @@ async function startServer(): Promise<void> {
       includeWorkflows?: unknown;
     };
 
-    const mode = body.mode === 'existing' ? 'existing' : 'new';
-    const repoName = typeof body.repoName === 'string' ? body.repoName.trim() : '';
-    const owner =
-      typeof body.owner === 'string' && body.owner.trim()
-        ? body.owner.trim()
-        : active.entry.user.login;
+    const repoName = FIXED_GITHUB_REPO;
+    const owner = active.entry.user.login;
     const branch =
       typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
     const isPrivate = Boolean(body.isPrivate);
@@ -811,9 +809,21 @@ async function startServer(): Promise<void> {
         let targetOwner = currentUserLogin;
         let repoHtmlUrl = `https://github.com/${targetOwner}/${repoName}`;
         let defaultBranch = branch;
+        let repoAlreadyExisted = false;
 
-        if (mode === 'new') {
-          updateJob({ message: `Creating repository ${repoName}...`, progress: 5 });
+        updateJob({ message: `Checking repository ${targetOwner}/${repoName}...`, progress: 5 });
+        const repoInfo = await githubApiRequest<{
+          html_url?: string;
+          default_branch?: string;
+          message?: string;
+        }>(token, `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`);
+
+        if (repoInfo.status === 200) {
+          repoAlreadyExisted = true;
+          repoHtmlUrl = repoInfo.data.html_url || repoHtmlUrl;
+          defaultBranch = repoInfo.data.default_branch || branch;
+        } else if (repoInfo.status === 404) {
+          updateJob({ message: `Creating repository ${repoName}...`, progress: 7 });
           const createRes = await githubApiRequest<{
             name?: string;
             full_name?: string;
@@ -827,16 +837,12 @@ async function startServer(): Promise<void> {
               name: repoName,
               private: isPrivate,
               auto_init: true,
-              description: 'SpriteForge Studio - 2D Sprite & 3D Voxel Editor',
+              description: 'ShilpyPix Studio - 2D Sprite & 3D Voxel Editor',
             },
           });
 
           if (createRes.status >= 400) {
-            const msg =
-              createRes.status === 422
-                ? `Repository "${repoName}" already exists. Switch to "Existing Repo" to push into it.`
-                : createRes.data.message || 'Could not create GitHub repository.';
-            failJob(msg, createRes.status);
+            failJob(createRes.data.message || 'Could not create GitHub repository.', createRes.status);
             return;
           }
 
@@ -844,23 +850,11 @@ async function startServer(): Promise<void> {
           repoHtmlUrl = createRes.data.html_url || `https://github.com/${targetOwner}/${repoName}`;
           defaultBranch = createRes.data.default_branch || 'main';
         } else {
-          updateJob({ message: `Checking repository ${owner}/${repoName}...`, progress: 5 });
-          targetOwner = owner;
-          const repoInfo = await githubApiRequest<{
-            html_url?: string;
-            default_branch?: string;
-            message?: string;
-          }>(token, `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`);
-
-          if (repoInfo.status >= 400) {
-            failJob(
-              repoInfo.data.message || `Repository ${targetOwner}/${repoName} was not found.`,
-              repoInfo.status
-            );
-            return;
-          }
-          repoHtmlUrl = repoInfo.data.html_url || repoHtmlUrl;
-          defaultBranch = repoInfo.data.default_branch || branch;
+          failJob(
+            repoInfo.data.message || `Failed to access repository ${targetOwner}/${repoName}.`,
+            repoInfo.status
+          );
+          return;
         }
 
         const repoBasePath = `/repos/${encodeURIComponent(targetOwner)}/${encodeURIComponent(repoName)}`;
@@ -887,7 +881,7 @@ async function startServer(): Promise<void> {
           return { sha: null, empty: false };
         };
 
-        if (mode === 'new') {
+        if (!repoAlreadyExisted) {
           for (let attempt = 0; attempt < 5; attempt++) {
             const check = await lookupBranchSha(defaultBranch);
             if (check.sha) {
@@ -920,7 +914,7 @@ async function startServer(): Promise<void> {
             body: {
               message: 'Initialize repository',
               content: Buffer.from(
-                `# ${repoName}\n\nSpriteForge 2D Sprite & 3D Voxel Studio\n`,
+                `# ${repoName}\n\nShilpyPix 2D Sprite & 3D Voxel Studio\n`,
                 'utf8'
               ).toString('base64'),
               branch,
@@ -962,7 +956,7 @@ async function startServer(): Promise<void> {
 
         // Check existing recursive tree so unchanged files are skipped automatically
         const existingShas = new Map<string, string>();
-        if (mode === 'existing') {
+        if (repoAlreadyExisted) {
           const existingTreeRes = await githubApiRequest<{
             tree?: Array<{ path?: string; type?: string; sha?: string }>;
             truncated?: boolean;
