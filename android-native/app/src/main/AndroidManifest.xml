@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature
+        android:glEsVersion="0x00030000"
+        android:required="false"
+        tools:replace="android:required" />
 
     <!-- 100% Offline: Zero INTERNET or external storage permissions -->
     <application
-        android:name=".SpriteForgeApp"
+        android:name="com.spriteforge.studio.SpriteForgeApp"
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
@@ -13,7 +19,7 @@
         android:theme="@style/Theme.SpriteForge">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.spriteforge.studio.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize">

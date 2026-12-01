@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +34,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -40,8 +41,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,10 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spriteforge.studio.domain.model.VoxelTemplates
+import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
+import com.spriteforge.studio.ui.navigation.StudioToastBanner
+import com.spriteforge.studio.ui.navigation.StudioTopHeader
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeHubScreen(
     onSwitchMode: (String) -> Unit,
@@ -104,28 +106,18 @@ fun HomeHubScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState) { StudioToastBanner(it) } },
         topBar = {
             Column {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    title = {
-                        Column {
-                            Text("ShilpyPix Studio", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "${state.projects2D.size} sprites · ${state.models3D.size} voxel models · Offline",
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF94A3B8)
-                            )
-                        }
-                    },
+                StudioTopHeader(
+                    title = "ShilpyPix Studio",
+                    subtitle = "${state.projects2D.size} sprites · ${state.models3D.size} voxel models · Offline",
                     actions = {
-                        IconButton(onClick = vm::refreshDashboard) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Library")
-                        }
+                        StudioHeaderAction(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "Refresh Library",
+                            onClick = vm::refreshDashboard
+                        )
                     }
                 )
                 StudioModeBar(
@@ -215,15 +207,19 @@ fun HomeHubScreen(
                         label = { Text("Search sprites, 3D models & #tags") },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(HubFilterScope.entries) { scope ->
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        HubFilterScope.entries.forEach { scope ->
                             FilterChip(
                                 selected = state.filterScope == scope,
                                 onClick = { vm.selectFilterScope(scope) },
                                 label = { Text(scope.label, fontSize = 11.sp) }
                             )
                         }
-                        items(presetTags) { tag ->
+                        presetTags.forEach { tag ->
                             FilterChip(
                                 selected = state.selectedTag == tag,
                                 onClick = { vm.toggleTagFilter(tag) },
@@ -454,8 +450,12 @@ fun HomeHubScreen(
                         singleLine = true,
                         label = { Text("Project Name") }
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf(16, 32, 48, 64)) { size ->
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(16, 32, 48, 64).forEach { size ->
                             FilterChip(
                                 selected = dim == size,
                                 onClick = { dim = size },

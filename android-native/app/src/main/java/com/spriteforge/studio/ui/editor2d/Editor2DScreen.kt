@@ -12,10 +12,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -104,8 +107,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -144,11 +145,14 @@ import com.spriteforge.studio.domain.model.SpriteExportScale
 import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
 import com.spriteforge.studio.engine.canvas2d.SmearDirection
+import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
+import com.spriteforge.studio.ui.navigation.StudioToastBanner
+import com.spriteforge.studio.ui.navigation.StudioTopHeader
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun Editor2DScreen(
     onSwitchMode: (String) -> Unit,
@@ -159,7 +163,8 @@ fun Editor2DScreen(
 
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showPaletteDrawer by remember { mutableStateOf(false) }
-    var timelineExpanded by remember { mutableStateOf(true) }
+    var timelineExpanded by remember { mutableStateOf(false) }
+    var toolsGridExpanded by remember { mutableStateOf(false) }
     var showLayersSheet by remember { mutableStateOf(false) }
     var showOnionSkinSheet by remember { mutableStateOf(false) }
     var showProjectsSheet by remember { mutableStateOf(false) }
@@ -243,47 +248,44 @@ fun Editor2DScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                StudioToastBanner(data)
+            }
+        },
         topBar = {
             Column {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    title = {
-                        Column(
-                            modifier = Modifier.clickable {
-                                vm.refreshSavedProjects()
-                                showProjectsSheet = true
-                            }
-                        ) {
-                            Text(
-                                text = state.project.name,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "${state.project.width}x${state.project.height} · Sym: ${state.symmetry.name} · ${state.brushSize}px",
-                                fontSize = 11.sp,
-                                color = Color(0xFF94A3B8)
-                            )
-                        }
+                StudioTopHeader(
+                    title = state.project.name,
+                    subtitle = "${state.project.width}×${state.project.height} · ${state.symmetry.name} · ${state.brushSize}px",
+                    onTitleClick = {
+                        vm.refreshSavedProjects()
+                        showProjectsSheet = true
                     },
                     actions = {
-                        IconButton(onClick = vm::undo, enabled = state.canUndo) {
-                            Icon(Icons.Default.Undo, contentDescription = "Undo")
-                        }
-                        IconButton(onClick = vm::redo, enabled = state.canRedo) {
-                            Icon(Icons.Default.Redo, contentDescription = "Redo")
-                        }
-                        IconButton(onClick = { showLayersSheet = true }) {
-                            Icon(Icons.Default.Layers, contentDescription = "Layers")
-                        }
+                        StudioHeaderAction(
+                            icon = Icons.Default.Undo,
+                            contentDescription = "Undo",
+                            enabled = state.canUndo,
+                            onClick = vm::undo
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.Redo,
+                            contentDescription = "Redo",
+                            enabled = state.canRedo,
+                            onClick = vm::redo
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.Layers,
+                            contentDescription = "Layers",
+                            onClick = { showLayersSheet = true }
+                        )
                         Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Studio Menu")
-                            }
+                            StudioHeaderAction(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = "Studio Menu",
+                                onClick = { showOverflowMenu = true }
+                            )
                             DropdownMenu(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false }
@@ -501,127 +503,203 @@ fun Editor2DScreen(
             }
         },
         bottomBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF090F1D))
+                    .navigationBarsPadding()
+            ) {
                 Surface(color = Color(0xFF0B1220)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = Color(0xFF1E293B), thickness = 1.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .clickable { showColorPicker = true }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Box(
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(state.activeColor))
-                                        .border(1.5.dp, Color.White, CircleShape)
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.ColorLens,
-                                    contentDescription = "Open HSV Color Picker",
-                                    tint = Color(0xFF38BDF8),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                reverseLayout = state.preferences.leftHandedLayout,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                items(state.project.palette) { colorInt ->
-                                    val isSelected = colorInt == state.activeColor
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .clickable { showColorPicker = true }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(18.dp)
                                             .clip(CircleShape)
-                                            .background(Color(colorInt))
-                                            .border(
-                                                width = if (isSelected) 2.5.dp else 1.dp,
-                                                color = if (isSelected) Color.White else Color(0xFF334155),
-                                                shape = CircleShape
-                                            )
-                                            .clickable { vm.selectColor(colorInt) }
+                                            .background(Color(state.activeColor))
+                                            .border(1.5.dp, Color.White, CircleShape)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ColorLens,
+                                        contentDescription = "Open HSV Color Picker",
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    reverseLayout = state.preferences.leftHandedLayout,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    items(state.project.palette) { colorInt ->
+                                        val isSelected = colorInt == state.activeColor
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(colorInt))
+                                                .border(
+                                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                                    color = if (isSelected) Color.White else Color(0xFF334155),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { vm.selectColor(colorInt) }
+                                        )
+                                    }
+                                }
+
+                                when {
+                                    state.activeTool == CanvasTool.PENCIL || state.activeTool == CanvasTool.ERASER -> {
+                                        Text(
+                                            text = if (state.pixelPerfectEnabled) "Px-Perf" else "Free",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (state.pixelPerfectEnabled) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(
+                                                    if (state.pixelPerfectEnabled) Color(0xFF0EA5E9).copy(alpha = 0.22f)
+                                                    else Color(0xFF1E293B)
+                                                )
+                                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
+                                                .clickable(onClick = vm::togglePixelPerfect)
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    state.activeTool == CanvasTool.SHADE -> {
+                                        Text(
+                                            text = if (state.shadeDirection == ShadeDirection.LIGHTEN) "Light+" else "Dark-",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (state.shadeDirection == ShadeDirection.LIGHTEN) Color(0xFFFCD34D) else Color(0xFFA5B4FC),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(Color(0xFF1E293B))
+                                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
+                                                .clickable(onClick = vm::toggleShadeDirection)
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    state.activeTool == CanvasTool.RECT || state.activeTool == CanvasTool.CIRCLE -> {
+                                        Text(
+                                            text = if (state.shapeFilled) "Solid" else "Line",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (state.shapeFilled) Color(0xFF38BDF8) else Color(0xFFCBD5E1),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(
+                                                    if (state.shapeFilled) Color(0xFF0EA5E9).copy(alpha = 0.22f)
+                                                    else Color(0xFF1E293B)
+                                                )
+                                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
+                                                .clickable(onClick = vm::toggleShapeFilled)
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "${state.brushSize}px",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
+                                        .clickable(onClick = vm::cycleBrushSize)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+
+                                IconButton(
+                                    onClick = { showPaletteDrawer = !showPaletteDrawer },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showPaletteDrawer) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                        contentDescription = "Toggle Palette Presets",
+                                        tint = Color(0xFFCBD5E1),
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
 
-                            IconButton(
-                                onClick = { showPaletteDrawer = !showPaletteDrawer },
-                                modifier = Modifier.size(30.dp)
+                            AnimatedVisibility(
+                                visible = showPaletteDrawer,
+                                enter = expandVertically(),
+                                exit = shrinkVertically()
                             ) {
-                                Icon(
-                                    imageVector = if (showPaletteDrawer) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                                    contentDescription = "Toggle Palette Presets",
-                                    tint = Color(0xFFCBD5E1),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = showPaletteDrawer,
-                            enter = expandVertically(),
-                            exit = shrinkVertically()
-                        ) {
-                            val activeRamp = remember(state.activeColor) {
-                                HueShiftRampGenerator.generateHueShiftedRamp(state.activeColor)
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Ramp:",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF94A3B8)
-                                    )
-                                    LazyRow(
+                                val activeRamp = remember(state.activeColor) {
+                                    HueShiftRampGenerator.generateHueShiftedRamp(state.activeColor)
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f)
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        items(activeRamp) { rampColor ->
-                                            val isPicked = rampColor == state.activeColor
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(rampColor))
-                                                    .border(
-                                                        width = if (isPicked) 2.dp else 1.dp,
-                                                        color = if (isPicked) Color.White else Color(0xFF334155),
-                                                        shape = CircleShape
-                                                    )
-                                                    .clickable { vm.selectColor(rampColor) }
-                                            )
+                                        Text(
+                                            text = "Ramp:",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            activeRamp.forEach { rampColor ->
+                                                val isPicked = rampColor == state.activeColor
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(rampColor))
+                                                        .border(
+                                                            width = if (isPicked) 2.dp else 1.dp,
+                                                            color = if (isPicked) Color.White else Color(0xFF334155),
+                                                            shape = CircleShape
+                                                        )
+                                                        .clickable { vm.selectColor(rampColor) }
+                                                )
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { vm.addRampToPalette(activeRamp) }
+                                        ) {
+                                            Text("+ Ramp", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
-                                    TextButton(
-                                        onClick = { vm.addRampToPalette(activeRamp) }
-                                    ) {
-                                        Text("+ Ramp", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
 
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    item {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         FilterChip(
                                             selected = false,
                                             onClick = { showCleanupFxSheet = true },
@@ -630,8 +708,6 @@ fun Editor2DScreen(
                                             },
                                             label = { Text("Cleanup FX", fontSize = 11.sp) }
                                         )
-                                    }
-                                    item {
                                         FilterChip(
                                             selected = false,
                                             onClick = { showPaletteToolsSheet = true },
@@ -640,8 +716,6 @@ fun Editor2DScreen(
                                             },
                                             label = { Text("Replace / Sort", fontSize = 11.sp) }
                                         )
-                                    }
-                                    item {
                                         FilterChip(
                                             selected = false,
                                             onClick = { showColorPicker = true },
@@ -650,15 +724,13 @@ fun Editor2DScreen(
                                             },
                                             label = { Text("HSV / Hex", fontSize = 11.sp) }
                                         )
-                                    }
-                                    items(BuiltInPalettes.ALL) { preset ->
-                                        FilterChip(
-                                            selected = state.project.palette == preset.colors,
-                                            onClick = { vm.applyBuiltInPalette(preset) },
-                                            label = { Text(preset.name, fontSize = 11.sp) }
-                                        )
-                                    }
-                                    item {
+                                        BuiltInPalettes.ALL.forEach { preset ->
+                                            FilterChip(
+                                                selected = state.project.palette == preset.colors,
+                                                onClick = { vm.applyBuiltInPalette(preset) },
+                                                label = { Text(preset.name, fontSize = 11.sp) }
+                                            )
+                                        }
                                         FilterChip(
                                             selected = false,
                                             onClick = { importPaletteLauncher.launch(arrayOf("*/*")) },
@@ -680,22 +752,21 @@ fun Editor2DScreen(
                     exit = shrinkVertically()
                 ) {
                     Surface(color = Color(0xFF0F172A)) {
-                        LazyRow(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            item {
-                                Text(
-                                    text = "Stamp:",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF38BDF8)
-                                )
-                            }
-                            items(BuiltInPixelStamp.entries) { preset ->
+                            Text(
+                                text = "Stamp:",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF38BDF8),
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            BuiltInPixelStamp.entries.forEach { preset ->
                                 FilterChip(
                                     selected = state.activeStampLabel == preset.label,
                                     onClick = { vm.selectBuiltInStamp(preset) },
@@ -703,20 +774,14 @@ fun Editor2DScreen(
                                 )
                             }
                             if (state.hasCustomStamp) {
-                                item {
-                                    FilterChip(
-                                        selected = state.activeStampLabel.startsWith("Custom"),
-                                        onClick = vm::activateCustomStamp,
-                                        label = { Text(state.activeStampLabel, fontSize = 11.sp) }
-                                    )
-                                }
+                                FilterChip(
+                                    selected = state.activeStampLabel.startsWith("Custom"),
+                                    onClick = vm::activateCustomStamp,
+                                    label = { Text(state.activeStampLabel, fontSize = 11.sp) }
+                                )
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.Category, "From Canvas", true, vm::saveSelectionAsStamp)
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.Flip, "Flip H", true, vm::flipStampHorizontal)
-                            }
+                            SelectionActionChip(Icons.Default.Category, "From Canvas", true, vm::saveSelectionAsStamp)
+                            SelectionActionChip(Icons.Default.Flip, "Flip H", true, vm::flipStampHorizontal)
                         }
                     }
                 }
@@ -727,282 +792,205 @@ fun Editor2DScreen(
                     exit = shrinkVertically()
                 ) {
                     Surface(color = Color(0xFF0F172A)) {
-                        LazyRow(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             state.selectionRect?.let { sel ->
-                                item {
-                                    Text(
-                                        text = "${sel.width}×${sel.height}",
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF38BDF8),
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "${sel.width}×${sel.height}",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterVertically)
+                                        .padding(horizontal = 4.dp)
+                                )
                             }
                             if (state.isFloatingSelection) {
-                                item {
-                                    SelectionActionChip(Icons.Default.Check, "Commit", true, vm::commitFloatingSelection)
-                                }
+                                SelectionActionChip(Icons.Default.Check, "Commit", true, vm::commitFloatingSelection)
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.ContentCopy, "Copy", true, vm::copySelection)
+                            SelectionActionChip(Icons.Default.ContentCopy, "Copy", true, vm::copySelection)
+                            SelectionActionChip(Icons.Default.ContentCut, "Cut", true, vm::cutSelection)
+                            SelectionActionChip(Icons.Default.ContentPaste, "Paste", state.hasClipboard, vm::pasteClipboard)
+                            SelectionActionChip(Icons.Default.Category, "Stamp", true, vm::saveSelectionAsStamp)
+                            SelectionActionChip(Icons.Default.BorderOuter, "Outline", true) {
+                                vm.applyPixelOutline(useActiveColor = false)
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.ContentCut, "Cut", true, vm::cutSelection)
+                            SelectionActionChip(Icons.Default.Palette, "Snap Pal", true, vm::remapLayerToPalette)
+                            SelectionActionChip(Icons.Default.Flip, "Flip H", true, vm::flipSelectionHorizontal)
+                            SelectionActionChip(Icons.Default.Flip, "Flip V", true, vm::flipSelectionVertical)
+                            SelectionActionChip(Icons.Default.RotateRight, "90°", true, vm::rotateSelection90Cw)
+                            SelectionActionChip(Icons.Default.RotateRight, "-45°", true) {
+                                vm.rotateSelectionRotSprite(-45f)
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.ContentPaste, "Paste", state.hasClipboard, vm::pasteClipboard)
+                            SelectionActionChip(Icons.Default.RotateRight, "-15°", true) {
+                                vm.rotateSelectionRotSprite(-15f)
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.Category, "Save Stamp", true, vm::saveSelectionAsStamp)
+                            SelectionActionChip(Icons.Default.RotateRight, "+15°", true) {
+                                vm.rotateSelectionRotSprite(15f)
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.BorderOuter, "1px Outline", true) {
-                                    vm.applyPixelOutline(useActiveColor = false)
-                                }
+                            SelectionActionChip(Icons.Default.RotateRight, "+45°", true) {
+                                vm.rotateSelectionRotSprite(45f)
                             }
-                            item {
-                                SelectionActionChip(Icons.Default.Palette, "Snap Palette", true, vm::remapLayerToPalette)
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.Flip, "Flip H", true, vm::flipSelectionHorizontal)
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.Flip, "Flip V", true, vm::flipSelectionVertical)
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.RotateRight, "Rot 90°", true, vm::rotateSelection90Cw)
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.RotateRight, "-45°", true) {
-                                    vm.rotateSelectionRotSprite(-45f)
-                                }
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.RotateRight, "-15°", true) {
-                                    vm.rotateSelectionRotSprite(-15f)
-                                }
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.RotateRight, "+15°", true) {
-                                    vm.rotateSelectionRotSprite(15f)
-                                }
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.RotateRight, "+45°", true) {
-                                    vm.rotateSelectionRotSprite(45f)
-                                }
-                            }
-                            item {
-                                SelectionActionChip(Icons.Default.RotateRight, "Angle…", true) {
-                                    showCustomRotDialog = true
-                                }
+                            SelectionActionChip(Icons.Default.RotateRight, "Angle…", true) {
+                                showCustomRotDialog = true
                             }
                             if (state.selectionRect != null) {
-                                item {
-                                    SelectionActionChip(Icons.Default.Close, "Clear", true, vm::clearSelection)
+                                SelectionActionChip(Icons.Default.Close, "Clear", true, vm::clearSelection)
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = toolsGridExpanded,
+                    enter = expandVertically(),
+                    exit = shrinkVertically()
+                ) {
+                    Surface(color = Color(0xFF0B1220)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = Color(0xFF1E293B), thickness = 1.dp)
+                            FlowRow(
+                                maxItemsInEachRow = 4,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                val pickTool: (CanvasTool) -> Unit = { tool ->
+                                    vm.selectTool(tool)
+                                    toolsGridExpanded = false
+                                }
+                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.PENCIL)
+                                }
+                                ToolButton(Icons.Default.Gradient, "Dither", state.activeTool == CanvasTool.DITHER, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.DITHER)
+                                }
+                                ToolButton(Icons.Default.Exposure, "Shade", state.activeTool == CanvasTool.SHADE, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.SHADE)
+                                }
+                                ToolButton(Icons.Default.Category, "Stamp", state.activeTool == CanvasTool.STAMP, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.STAMP)
+                                }
+                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.ERASER)
+                                }
+                                ToolButton(Icons.Default.ShowChart, "Line", state.activeTool == CanvasTool.LINE, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.LINE)
+                                }
+                                ToolButton(Icons.Default.CropSquare, "Rect", state.activeTool == CanvasTool.RECT, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.RECT)
+                                }
+                                ToolButton(Icons.Default.RadioButtonUnchecked, "Circle", state.activeTool == CanvasTool.CIRCLE, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.CIRCLE)
+                                }
+                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.BUCKET)
+                                }
+                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.EYEDROPPER)
+                                }
+                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.SELECT)
+                                }
+                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f)) {
+                                    pickTool(CanvasTool.MOVE)
+                                }
+                                ToolButton(Icons.Default.Flip, "Sym", state.symmetry.name != "NONE", Modifier.weight(1f)) {
+                                    vm.cycleSymmetry()
+                                }
+                                ToolButton(Icons.Default.GridView, "Tile", state.tileModeEnabled, Modifier.weight(1f)) {
+                                    vm.toggleTileMode()
+                                }
+                                ToolButton(Icons.Default.Wallpaper, "Trace", state.referenceBitmap != null && state.referenceVisible, Modifier.weight(1f)) {
+                                    toolsGridExpanded = false
+                                    showReferenceSheet = true
+                                }
+                                ToolButton(Icons.Default.FilterBAndW, "Values", state.valueCheckGrayscale, Modifier.weight(1f)) {
+                                    vm.toggleValueCheckGrayscale()
                                 }
                             }
                         }
                     }
                 }
 
+                val secondaryMeta: Pair<ImageVector, String>? = when (state.activeTool) {
+                    CanvasTool.DITHER -> Icons.Default.Gradient to "Dither"
+                    CanvasTool.SHADE -> Icons.Default.Exposure to "Shade"
+                    CanvasTool.STAMP -> Icons.Default.Category to "Stamp"
+                    CanvasTool.LINE -> Icons.Default.ShowChart to "Line"
+                    CanvasTool.RECT -> Icons.Default.CropSquare to "Rect"
+                    CanvasTool.CIRCLE -> Icons.Default.RadioButtonUnchecked to "Circle"
+                    else -> null
+                }
+
                 Surface(color = MaterialTheme.colorScheme.surface) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        reverseLayout = state.preferences.leftHandedLayout,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        item {
-                            ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL) {
-                                vm.selectTool(CanvasTool.PENCIL)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.Gradient, "Dither", state.activeTool == CanvasTool.DITHER) {
-                                vm.selectTool(CanvasTool.DITHER)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.Exposure, "Shade", state.activeTool == CanvasTool.SHADE) {
-                                vm.selectTool(CanvasTool.SHADE)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.Category, "Stamp", state.activeTool == CanvasTool.STAMP) {
-                                vm.selectTool(CanvasTool.STAMP)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER) {
-                                vm.selectTool(CanvasTool.ERASER)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.ShowChart, "Line", state.activeTool == CanvasTool.LINE) {
-                                vm.selectTool(CanvasTool.LINE)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.CropSquare, "Rect", state.activeTool == CanvasTool.RECT) {
-                                vm.selectTool(CanvasTool.RECT)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.RadioButtonUnchecked, "Circle", state.activeTool == CanvasTool.CIRCLE) {
-                                vm.selectTool(CanvasTool.CIRCLE)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET) {
-                                vm.selectTool(CanvasTool.BUCKET)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER) {
-                                vm.selectTool(CanvasTool.EYEDROPPER)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT) {
-                                vm.selectTool(CanvasTool.SELECT)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE) {
-                                vm.selectTool(CanvasTool.MOVE)
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.Flip, "Sym", state.symmetry.name != "NONE") {
-                                vm.cycleSymmetry()
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.GridView, "Tile", state.tileModeEnabled) {
-                                vm.toggleTileMode()
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.Wallpaper, "Trace", state.referenceBitmap != null && state.referenceVisible) {
-                                showReferenceSheet = true
-                            }
-                        }
-                        item {
-                            ToolButton(Icons.Default.FilterBAndW, "Values", state.valueCheckGrayscale) {
-                                vm.toggleValueCheckGrayscale()
-                            }
-                        }
-                        if (state.activeTool == CanvasTool.PENCIL || state.activeTool == CanvasTool.ERASER) {
-                            item {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (state.pixelPerfectEnabled) Color(0xFF0EA5E9).copy(alpha = 0.25f) else Color(0xFF1E293B))
-                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
-                                        .clickable(onClick = vm::togglePixelPerfect)
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = if (state.pixelPerfectEnabled) "On" else "Off",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (state.pixelPerfectEnabled) Color(0xFF38BDF8) else Color(0xFFCBD5E1)
-                                    )
-                                    Text(
-                                        text = "Px-Perf",
-                                        fontSize = 9.sp,
-                                        color = Color(0xFF94A3B8)
-                                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = Color(0xFF1E293B), thickness = 1.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (state.preferences.leftHandedLayout) {
+                                ToolButton(
+                                    icon = if (toolsGridExpanded) Icons.Default.ExpandMore else (secondaryMeta?.first ?: Icons.Default.GridView),
+                                    label = if (toolsGridExpanded) "Hide" else (secondaryMeta?.second ?: "Tools"),
+                                    active = toolsGridExpanded || secondaryMeta != null,
+                                    modifier = Modifier.weight(1f)
+                                ) { toolsGridExpanded = !toolsGridExpanded }
+                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.MOVE)
                                 }
-                            }
-                        }
-                        if (state.activeTool == CanvasTool.SHADE) {
-                            item {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            if (state.shadeDirection == ShadeDirection.LIGHTEN) Color(0xFFF59E0B).copy(alpha = 0.25f)
-                                            else Color(0xFF6366F1).copy(alpha = 0.25f)
-                                        )
-                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
-                                        .clickable(onClick = vm::toggleShadeDirection)
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = if (state.shadeDirection == ShadeDirection.LIGHTEN) "Light+" else "Dark-",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (state.shadeDirection == ShadeDirection.LIGHTEN) Color(0xFFFCD34D) else Color(0xFFA5B4FC)
-                                    )
-                                    Text(
-                                        text = "Tone",
-                                        fontSize = 9.sp,
-                                        color = Color(0xFF94A3B8)
-                                    )
+                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.SELECT)
                                 }
-                            }
-                        }
-                        if (state.activeTool == CanvasTool.RECT || state.activeTool == CanvasTool.CIRCLE) {
-                            item {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (state.shapeFilled) Color(0xFF0EA5E9).copy(alpha = 0.25f) else Color(0xFF1E293B))
-                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
-                                        .clickable(onClick = vm::toggleShapeFilled)
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = if (state.shapeFilled) "Solid" else "Line",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (state.shapeFilled) Color(0xFF38BDF8) else Color(0xFFCBD5E1)
-                                    )
-                                    Text(
-                                        text = "Shape",
-                                        fontSize = 9.sp,
-                                        color = Color(0xFF94A3B8)
-                                    )
+                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.EYEDROPPER)
                                 }
-                            }
-                        }
-                        item {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
-                                    .clickable(onClick = vm::cycleBrushSize)
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "${state.brushSize}px",
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8)
-                                )
-                                Text(
-                                    text = "Size",
-                                    fontSize = 9.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
+                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.BUCKET)
+                                }
+                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.ERASER)
+                                }
+                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.PENCIL)
+                                }
+                            } else {
+                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.PENCIL)
+                                }
+                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.ERASER)
+                                }
+                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.BUCKET)
+                                }
+                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.EYEDROPPER)
+                                }
+                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.SELECT)
+                                }
+                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f)) {
+                                    vm.selectTool(CanvasTool.MOVE)
+                                }
+                                ToolButton(
+                                    icon = if (toolsGridExpanded) Icons.Default.ExpandMore else (secondaryMeta?.first ?: Icons.Default.GridView),
+                                    label = if (toolsGridExpanded) "Hide" else (secondaryMeta?.second ?: "Tools"),
+                                    active = toolsGridExpanded || secondaryMeta != null,
+                                    modifier = Modifier.weight(1f)
+                                ) { toolsGridExpanded = !toolsGridExpanded }
                             }
                         }
                     }
@@ -1221,25 +1209,23 @@ fun Editor2DScreen(
                                     onValueChange = { vm.setLayerOpacity(index, it) },
                                     valueRange = 0f..1f
                                 )
-                                LazyRow(
+                                FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    item {
-                                        FilterChip(
-                                            selected = layer.alphaLocked,
-                                            onClick = { vm.toggleLayerAlphaLock(index) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (layer.alphaLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                            },
-                                            label = { Text("Alpha Lock", fontSize = 11.sp) }
-                                        )
-                                    }
-                                    items(LayerBlendMode.entries) { mode ->
+                                    FilterChip(
+                                        selected = layer.alphaLocked,
+                                        onClick = { vm.toggleLayerAlphaLock(index) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (layer.alphaLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        },
+                                        label = { Text("Alpha Lock", fontSize = 11.sp) }
+                                    )
+                                    LayerBlendMode.entries.forEach { mode ->
                                         FilterChip(
                                             selected = layer.blendMode == mode,
                                             onClick = { vm.setLayerBlendMode(index, mode) },
@@ -1276,8 +1262,11 @@ fun Editor2DScreen(
                                         }
                                     }
                                 }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(BayerPattern.entries) { pattern ->
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    BayerPattern.entries.forEach { pattern ->
                                         FilterChip(
                                             selected = layer.bayerPattern == pattern,
                                             onClick = { vm.setLayerBayerPattern(index, pattern) },
@@ -1383,8 +1372,11 @@ fun Editor2DScreen(
                     valueRange = 0f..1f
                 )
                 Text("Backward Frame Range", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items((0..5).toList()) { count ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    (0..5).forEach { count ->
                         FilterChip(
                             selected = onion.backwardFrameRange == count,
                             onClick = { vm.setBackwardOnionRange(count) },
@@ -1404,8 +1396,11 @@ fun Editor2DScreen(
                     valueRange = 0f..1f
                 )
                 Text("Forward Frame Range", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items((0..5).toList()) { count ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    (0..5).forEach { count ->
                         FilterChip(
                             selected = onion.forwardFrameRange == count,
                             onClick = { vm.setForwardOnionRange(count) },
@@ -1437,8 +1432,11 @@ fun Editor2DScreen(
             title = { Text("Tag Animation Clip", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(clipPresets) { preset ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        clipPresets.forEach { preset ->
                             FilterChip(
                                 selected = tagName.equals(preset, ignoreCase = true),
                                 onClick = { tagName = preset },
@@ -1639,8 +1637,11 @@ fun Editor2DScreen(
                 }
 
                 Text("Active Sprite Tags (${state.project.name})", fontSize = 11.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(presetTags) { tag ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    presetTags.forEach { tag ->
                         FilterChip(
                             selected = tag in state.project.tags,
                             onClick = { vm.toggleProjectTag(tag) },
@@ -1660,15 +1661,16 @@ fun Editor2DScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = activeTagFilter == null,
-                            onClick = { activeTagFilter = null },
-                            label = { Text("All (${state.savedProjects.size})", fontSize = 10.sp) }
-                        )
-                    }
-                    items(presetTags) { tag ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = activeTagFilter == null,
+                        onClick = { activeTagFilter = null },
+                        label = { Text("All (${state.savedProjects.size})", fontSize = 10.sp) }
+                    )
+                    presetTags.forEach { tag ->
                         FilterChip(
                             selected = activeTagFilter == tag,
                             onClick = { activeTagFilter = if (activeTagFilter == tag) null else tag },
@@ -1677,7 +1679,10 @@ fun Editor2DScreen(
                     }
                 }
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
                     items(filteredProjects, key = { it.id }) { proj ->
                         val isCurrent = proj.id == state.project.id
                         Surface(
@@ -1746,14 +1751,18 @@ fun Editor2DScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Studio Preferences", fontWeight = FontWeight.Bold, fontSize = 16.sp)
 
                 Text("Canvas Backdrop", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(CanvasBackgroundStyle.entries) { style ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    CanvasBackgroundStyle.entries.forEach { style ->
                         FilterChip(
                             selected = prefs.canvasBackground == style,
                             onClick = { vm.updatePreferences { it.copy(canvasBackground = style) } },
@@ -1774,15 +1783,18 @@ fun Editor2DScreen(
                 )
 
                 Text("Defaults (Canvas & Brush)", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(listOf(16, 32, 64)) { dim ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(16, 32, 64).forEach { dim ->
                         FilterChip(
                             selected = prefs.defaultCanvasSize == dim,
                             onClick = { vm.updatePreferences { it.copy(defaultCanvasSize = dim) } },
                             label = { Text("${dim}x$dim", fontSize = 11.sp) }
                         )
                     }
-                    items(listOf(1, 2, 3)) { px ->
+                    listOf(1, 2, 3).forEach { px ->
                         FilterChip(
                             selected = prefs.defaultBrushSize == px,
                             onClick = { vm.updatePreferences { it.copy(defaultBrushSize = px) } },
@@ -1792,42 +1804,35 @@ fun Editor2DScreen(
                 }
 
                 Text("Workspace Layout & Gestures", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = prefs.leftHandedLayout,
-                            onClick = { vm.updatePreferences { it.copy(leftHandedLayout = !it.leftHandedLayout) } },
-                            label = { Text("Left-Handed Layout", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = prefs.hapticsEnabled,
-                            onClick = { vm.updatePreferences { it.copy(hapticsEnabled = !it.hapticsEnabled) } },
-                            label = { Text("Haptics", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = prefs.twoFingerUndoEnabled,
-                            onClick = { vm.updatePreferences { it.copy(twoFingerUndoEnabled = !it.twoFingerUndoEnabled) } },
-                            label = { Text("2-Finger Undo", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = prefs.showPixelCoordsHud,
-                            onClick = { vm.updatePreferences { it.copy(showPixelCoordsHud = !it.showPixelCoordsHud) } },
-                            label = { Text("Coords HUD", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = prefs.showGridByDefault,
-                            onClick = { vm.updatePreferences { it.copy(showGridByDefault = !it.showGridByDefault) } },
-                            label = { Text("Grid On", fontSize = 11.sp) }
-                        )
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = prefs.leftHandedLayout,
+                        onClick = { vm.updatePreferences { it.copy(leftHandedLayout = !it.leftHandedLayout) } },
+                        label = { Text("Left-Handed Layout", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.hapticsEnabled,
+                        onClick = { vm.updatePreferences { it.copy(hapticsEnabled = !it.hapticsEnabled) } },
+                        label = { Text("Haptics", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.twoFingerUndoEnabled,
+                        onClick = { vm.updatePreferences { it.copy(twoFingerUndoEnabled = !it.twoFingerUndoEnabled) } },
+                        label = { Text("2-Finger Undo", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.showPixelCoordsHud,
+                        onClick = { vm.updatePreferences { it.copy(showPixelCoordsHud = !it.showPixelCoordsHud) } },
+                        label = { Text("Coords HUD", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.showGridByDefault,
+                        onClick = { vm.updatePreferences { it.copy(showGridByDefault = !it.showGridByDefault) } },
+                        label = { Text("Grid On", fontSize = 11.sp) }
+                    )
                 }
             }
         }
@@ -1941,6 +1946,7 @@ fun Editor2DScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1951,8 +1957,11 @@ fun Editor2DScreen(
                 )
 
                 Text("Quick Square Presets", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf(16, 24, 32, 48, 64)) { dim ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(16, 24, 32, 48, 64).forEach { dim ->
                         FilterChip(
                             selected = widthText == dim.toString() && heightText == dim.toString(),
                             onClick = {
@@ -1985,7 +1994,10 @@ fun Editor2DScreen(
                 }
 
                 Text("Anchor Placement", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     CanvasAnchor.entries.forEach { anchor ->
                         FilterChip(
                             selected = selectedAnchor == anchor,
@@ -2061,6 +2073,7 @@ fun Editor2DScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -2080,40 +2093,38 @@ fun Editor2DScreen(
                     }
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = previewMode == 0,
-                            onClick = { previewMode = 0 },
-                            label = { Text("Clip Player", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = previewMode == 1,
-                            onClick = { previewMode = 1 },
-                            label = { Text("Diffuse Atlas", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = previewMode == 2,
-                            onClick = { previewMode = 2 },
-                            label = { Text("Normals (_n.png)", fontSize = 11.sp) }
-                        )
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = previewMode == 0,
+                        onClick = { previewMode = 0 },
+                        label = { Text("Clip Player", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = previewMode == 1,
+                        onClick = { previewMode = 1 },
+                        label = { Text("Diffuse Atlas", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = previewMode == 2,
+                        onClick = { previewMode = 2 },
+                        label = { Text("Normals (_n.png)", fontSize = 11.sp) }
+                    )
                 }
 
                 if (state.project.frameTags.isNotEmpty() && previewMode == 0) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            FilterChip(
-                                selected = previewTagId == null,
-                                onClick = { previewTagId = null },
-                                label = { Text("All (${state.project.frames.size})", fontSize = 10.sp) }
-                            )
-                        }
-                        items(state.project.frameTags, key = { it.id }) { tag ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = previewTagId == null,
+                            onClick = { previewTagId = null },
+                            label = { Text("All (${state.project.frames.size})", fontSize = 10.sp) }
+                        )
+                        state.project.frameTags.forEach { tag ->
                             FilterChip(
                                 selected = previewTagId == tag.id,
                                 onClick = { previewTagId = tag.id },
@@ -2240,50 +2251,45 @@ fun Editor2DScreen(
 
                 HorizontalDivider(color = Color(0xFF1E293B))
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = exportIncludeNormalMap,
-                            onClick = { exportIncludeNormalMap = !exportIncludeNormalMap },
-                            label = { Text("+ _n.png Normals", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = state.includeHitFlashInZip,
-                            onClick = vm::toggleIncludeHitFlashInZip,
-                            label = { Text("+ _flash.png Hit-Flash", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = exportIncludeSkinVariants,
-                            onClick = { exportIncludeSkinVariants = !exportIncludeSkinVariants },
-                            label = { Text("+ Skin Variants", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = state.tightTrimPack,
-                            onClick = vm::toggleTightTrimPack,
-                            label = { Text("Tight Trim Pack", fontSize = 11.sp) }
-                        )
-                    }
-                    items(SpriteExportScale.entries) { scale ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = exportIncludeNormalMap,
+                        onClick = { exportIncludeNormalMap = !exportIncludeNormalMap },
+                        label = { Text("+ _n.png Normals", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = state.includeHitFlashInZip,
+                        onClick = vm::toggleIncludeHitFlashInZip,
+                        label = { Text("+ _flash.png Hit-Flash", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = exportIncludeSkinVariants,
+                        onClick = { exportIncludeSkinVariants = !exportIncludeSkinVariants },
+                        label = { Text("+ Skin Variants", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = state.tightTrimPack,
+                        onClick = vm::toggleTightTrimPack,
+                        label = { Text("Tight Trim Pack", fontSize = 11.sp) }
+                    )
+                    SpriteExportScale.entries.forEach { scale ->
                         FilterChip(
                             selected = state.exportScale == scale,
                             onClick = { vm.selectExportScale(scale) },
                             label = { Text("Scale: ${scale.label}", fontSize = 11.sp) }
                         )
                     }
-                    items(EngineExportProfile.entries) { profile ->
+                    EngineExportProfile.entries.forEach { profile ->
                         FilterChip(
                             selected = state.exportFormat == profile.format,
                             onClick = { vm.applyExportProfile(profile) },
                             label = { Text(profile.label, fontSize = 11.sp) }
                         )
                     }
-                    items(EngineExportFormat.entries) { format ->
+                    EngineExportFormat.entries.forEach { format ->
                         FilterChip(
                             selected = state.exportFormat == format,
                             onClick = { vm.selectExportFormat(format) },
@@ -2453,8 +2459,11 @@ fun Editor2DScreen(
                     color = Color(0xFF94A3B8)
                 )
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(swatchChoices) { swatch ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    swatchChoices.forEach { swatch ->
                         val selected = swatch == targetColor
                         Box(
                             modifier = Modifier
@@ -2526,15 +2535,16 @@ fun Editor2DScreen(
                 HorizontalDivider(color = Color(0xFF1E293B))
 
                 Text("Non-Destructive Skin Variants (Palette Swap)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = state.activeSkinSwapPreset == null,
-                            onClick = { vm.selectSkinPreviewPreset(null) },
-                            label = { Text("Original", fontSize = 11.sp) }
-                        )
-                    }
-                    items(BuiltInSkinSwap.entries) { skinPreset ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = state.activeSkinSwapPreset == null,
+                        onClick = { vm.selectSkinPreviewPreset(null) },
+                        label = { Text("Original", fontSize = 11.sp) }
+                    )
+                    BuiltInSkinSwap.entries.forEach { skinPreset ->
                         FilterChip(
                             selected = state.activeSkinSwapPreset == skinPreset,
                             onClick = { vm.selectSkinPreviewPreset(skinPreset) },
@@ -2563,8 +2573,11 @@ fun Editor2DScreen(
                     }
                 }
                 if (state.project.swapVariants.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(state.project.swapVariants, key = { it.id }) { savedVariant ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        state.project.swapVariants.forEach { savedVariant ->
                             FilterChip(
                                 selected = state.activeSkinSwapPreset?.label == savedVariant.name,
                                 onClick = {
@@ -2589,28 +2602,25 @@ fun Editor2DScreen(
                 HorizontalDivider(color = Color(0xFF1E293B))
 
                 Text("Palette Cleanup & Sorting", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = vm::extractUsedPalette,
-                            label = { Text("Extract Used (${usedColors.size})", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = vm::sortPaletteByHue,
-                            label = { Text("Sort Hue", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = vm::sortPaletteByLuminance,
-                            label = { Text("Sort Luma", fontSize = 11.sp) }
-                        )
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = false,
+                        onClick = vm::extractUsedPalette,
+                        label = { Text("Extract Used (${usedColors.size})", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = vm::sortPaletteByHue,
+                        label = { Text("Sort Hue", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = vm::sortPaletteByLuminance,
+                        label = { Text("Sort Luma", fontSize = 11.sp) }
+                    )
                 }
 
                 HorizontalDivider(color = Color(0xFF1E293B))
@@ -2723,36 +2733,31 @@ fun Editor2DScreen(
                     fontFamily = FontFamily.Monospace,
                     color = Color(0xFF38BDF8)
                 )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = { vm.setFramePivot(canvasW / 2, canvasH) },
-                            label = { Text("Feet Center", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = { vm.setFramePivot(canvasW / 2, canvasH / 2) },
-                            label = { Text("Sprite Center", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = vm::applyPivotToAllFrames,
-                            label = { Text("Apply All", fontSize = 11.sp) }
-                        )
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { vm.setFramePivot(canvasW / 2, canvasH) },
+                        label = { Text("Feet Center", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { vm.setFramePivot(canvasW / 2, canvasH / 2) },
+                        label = { Text("Sprite Center", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = vm::applyPivotToAllFrames,
+                        label = { Text("Apply All", fontSize = 11.sp) }
+                    )
                     if (curFrame?.pivotX != null) {
-                        item {
-                            FilterChip(
-                                selected = false,
-                                onClick = vm::clearFramePivot,
-                                label = { Text("Clear", fontSize = 11.sp) }
-                            )
-                        }
+                        FilterChip(
+                            selected = false,
+                            onClick = vm::clearFramePivot,
+                            label = { Text("Clear", fontSize = 11.sp) }
+                        )
                     }
                 }
                 Row(
@@ -2774,23 +2779,27 @@ fun Editor2DScreen(
                     fontSize = 12.sp,
                     color = Color(0xFFCBD5E1)
                 )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(FrameBoxKind.entries) { kind ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FrameBoxKind.entries.forEach { kind ->
                         FilterChip(
                             selected = selectedBoxKind == kind,
                             onClick = { selectedBoxKind = kind },
                             label = { Text(kind.label, fontSize = 11.sp) }
                         )
                     }
-                    item {
-                        Button(onClick = { vm.addFrameBox(selectedBoxKind) }) {
-                            Text("+ Add ${selectedBoxKind.label}", fontSize = 11.sp)
-                        }
+                    Button(onClick = { vm.addFrameBox(selectedBoxKind) }) {
+                        Text("+ Add ${selectedBoxKind.label}", fontSize = 11.sp)
                     }
                 }
                 if (!curFrame?.boxes.isNullOrEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(curFrame!!.boxes, key = { it.id }) { box ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        curFrame!!.boxes.forEach { box ->
                             FilterChip(
                                 selected = false,
                                 onClick = {},
@@ -2812,8 +2821,11 @@ fun Editor2DScreen(
                 HorizontalDivider(color = Color(0xFF1E293B))
 
                 Text("Action Sockets / Anchor Pins ($socketX, $socketY)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(listOf("muzzle", "hand", "head", "feet")) { presetSocket ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("muzzle", "hand", "head", "feet").forEach { presetSocket ->
                         FilterChip(
                             selected = socketName == presetSocket,
                             onClick = { socketName = presetSocket },
@@ -2856,8 +2868,11 @@ fun Editor2DScreen(
                     }
                 }
                 if (!curFrame?.sockets.isNullOrEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(curFrame!!.sockets, key = { it.id }) { sock ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        curFrame!!.sockets.forEach { sock ->
                             FilterChip(
                                 selected = false,
                                 onClick = {},
@@ -2913,8 +2928,11 @@ fun Editor2DScreen(
                         fontFamily = FontFamily.Monospace,
                         color = Color(0xFF38BDF8)
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf(16, 24, 32, 48, 64)) { dim ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(16, 24, 32, 48, 64).forEach { dim ->
                             FilterChip(
                                 selected = tw == dim && th == dim,
                                 onClick = {
@@ -3004,8 +3022,11 @@ fun Editor2DScreen(
                 )
 
                 Text("Character Motion from Active Frame", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ProceduralMotionPreset.entries) { preset ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ProceduralMotionPreset.entries.forEach { preset ->
                         Button(
                             onClick = {
                                 vm.generateProceduralMotion(preset, appendFrames = appendGenerated)
@@ -3020,8 +3041,11 @@ fun Editor2DScreen(
                 HorizontalDivider(color = Color(0xFF1E293B))
 
                 Text("Looping Pixel VFX Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ProceduralVfxPreset.entries) { preset ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ProceduralVfxPreset.entries.forEach { preset ->
                         OutlinedButton(
                             onClick = {
                                 vm.generateProceduralVfx(preset, appendFrames = appendGenerated)
@@ -3046,8 +3070,11 @@ fun Editor2DScreen(
                 ) {
                     Text("Insert +2 In-Between Frames → Next Key", fontSize = 11.sp)
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(SmearDirection.entries) { dir ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SmearDirection.entries.forEach { dir ->
                         OutlinedButton(
                             onClick = {
                                 vm.generateSmearFrame(dir)
@@ -3080,8 +3107,11 @@ fun Editor2DScreen(
                         onValueChange = { customAngle = it },
                         valueRange = -180f..180f
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf(-45, -30, -15, 15, 30, 45)) { deg ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(-45, -30, -15, 15, 30, 45).forEach { deg ->
                             FilterChip(
                                 selected = customAngle.roundToInt() == deg,
                                 onClick = { customAngle = deg.toFloat() },
@@ -3167,25 +3197,27 @@ private fun ToolButton(
     icon: ImageVector,
     label: String,
     active: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
             .background(if (active) Color(0xFF0EA5E9).copy(alpha = 0.22f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = if (active) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
         Text(
             text = label,
             fontSize = 10.sp,
+            maxLines = 1,
             color = if (active) Color(0xFF38BDF8) else Color(0xFF94A3B8)
         )
     }

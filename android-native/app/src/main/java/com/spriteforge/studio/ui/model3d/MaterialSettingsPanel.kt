@@ -7,12 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
  * Native Jetpack Compose Material Settings panel for assigning PBR metallic and roughness
  * shading properties per voxel color inside the ModelEditor3D studio.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MaterialSettingsPanel(
     selectedColorArgb: Int,
@@ -119,25 +120,27 @@ fun MaterialSettingsPanel(
                 }
             }
 
-            // Voxel color swatch selector
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(colorEntries, key = { it.colorArgb }) { entry ->
+            // Voxel color swatch selector (wrapping grid, zero clipping)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                colorEntries.forEach { entry ->
                     val isSelected = entry.colorArgb == selectedColorArgb
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) Color(0xFF1E293B) else Color.Transparent
-                            )
+                            .background(if (isSelected) Color(0xFF1E293B) else Color.Transparent)
                             .clickable { onSelectColor(entry.colorArgb) }
-                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(Color(entry.colorArgb))
                                     .border(
@@ -149,19 +152,21 @@ fun MaterialSettingsPanel(
                             if (entry.isCustomized) {
                                 Box(
                                     modifier = Modifier
-                                        .size(9.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(Color(0xFF38BDF8))
                                         .border(1.dp, Color(0xFF0F172A), CircleShape)
                                 )
                             }
                         }
-                        Text(
-                            text = if (entry.count > 0) "${entry.count}" else "brush",
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (isSelected) Color.White else Color(0xFF64748B)
-                        )
+                        if (entry.count > 0) {
+                            Text(
+                                text = "${entry.count}",
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (isSelected) Color.White else Color(0xFF64748B)
+                            )
+                        }
                     }
                 }
             }
@@ -212,9 +217,13 @@ fun MaterialSettingsPanel(
                 }
             }
 
-            // Quick Finish Presets
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(VoxelMaterialPresets.ALL, key = { it.id }) { preset ->
+            // Quick Finish Presets (wrapping grid, zero cropped labels)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                VoxelMaterialPresets.ALL.forEach { preset ->
                     val isMatching =
                         abs(preset.properties.metallic - clamped.metallic) < 0.05f &&
                             abs(preset.properties.roughness - clamped.roughness) < 0.05f &&

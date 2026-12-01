@@ -10,7 +10,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.spriteforge.studio"
+        applicationId = "com.shilpypix.studio"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
@@ -21,6 +21,8 @@ android {
         getByName("debug") {
             enableV1Signing = true
             enableV2Signing = true
+            enableV3Signing = false
+            enableV4Signing = false
         }
     }
 
@@ -47,6 +49,11 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
     androidResources {
         noCompress += listOf("glb", "gltf", "ktx", "filamat")
