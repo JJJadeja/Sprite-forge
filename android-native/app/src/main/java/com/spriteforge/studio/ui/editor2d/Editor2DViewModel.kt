@@ -1821,7 +1821,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
     fun sendSpriteToTestStage(): Boolean {
         val st = _uiState.value
         val framesPx = st.project.frames.map { f ->
-            val bmp = PixelRasterizer.compositeLayers(f.layers, st.project.width, st.project.height, st.project.palette)
+            val bmp = PixelRasterizer.compositeLayers(f.layers, st.project.width, st.project.height, palette = st.project.palette)
             IntArray(st.project.width * st.project.height).also { arr ->
                 bmp.getPixels(arr, 0, st.project.width, 0, 0, st.project.width, st.project.height)
                 bmp.recycle()

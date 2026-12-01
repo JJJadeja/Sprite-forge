@@ -345,7 +345,7 @@ class FilamentOffscreenBaker(private val context: Context) {
 
     private fun applyVoxelMaterialOverrides(asset: FilamentAsset, config: BakeConfig) {
         if (config.voxelMaterials.isEmpty()) return
-        val instances = asset.materialInstances
+        val instances = asset.instance?.materialInstances ?: return
         val hexRegex = Regex("#?([0-9a-fA-F]{6})")
 
         instances.forEachIndexed { index, mi ->

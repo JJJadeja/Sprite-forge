@@ -50,6 +50,7 @@ import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
@@ -350,7 +351,7 @@ fun TilemapPlaySandbox(
                             change.consume()
                             val cx = size.width / 2f
                             val cy = size.height / 2f
-                            val maxR = (size.minDimension / 2f) - 16f
+                            val maxR = (min(size.width, size.height) / 2f) - 16f
                             val dx = change.position.x - cx
                             val dy = change.position.y - cy
                             val d = hypot(dx, dy).coerceAtLeast(1f)

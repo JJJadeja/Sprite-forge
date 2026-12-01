@@ -185,7 +185,7 @@ class SpriteBaker(private val context: Context) {
                     scaleToUnits = 1.0f,
                     centerOrigin = Position(0f, 0f, 0f)
                 )
-                scene.addEntities(modelNode.sceneEntities)
+                scene.addEntities(modelInstance.entities)
 
                 val cameraNode = CameraNode(engine)
                 cameraNode.camera.setProjection(

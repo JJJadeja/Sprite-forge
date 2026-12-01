@@ -53,7 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ThreeDRotation
+import androidx.compose.material.icons.filled._3dRotation
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.AlertDialog
@@ -322,7 +322,7 @@ fun ModelEditor3DScreen(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         val toolIcon = when (state.activeTool) {
-                            VoxelToolMode.ORBIT -> Icons.Default.ThreeDRotation
+                            VoxelToolMode.ORBIT -> Icons.Default._3dRotation
                             VoxelToolMode.ADD -> Icons.Default.AddBox
                             VoxelToolMode.BOX -> Icons.Default.ViewInAr
                             VoxelToolMode.FILL -> Icons.Default.FormatColorFill

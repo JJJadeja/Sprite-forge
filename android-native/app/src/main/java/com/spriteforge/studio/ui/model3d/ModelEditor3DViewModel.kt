@@ -903,7 +903,7 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
 
         val queue = ArrayDeque<Triple<Int, Int, Int>>()
         val visited = HashSet<Triple<Int, Int, Int>>()
-        for (sc in symmetryCoords(seedBlock.x, seedBlock.y, seedBlock.z, st.gridSize, st.symmetryX, st.symmetryZ)) {
+        for (sc in symmetryCoords(seedBlock.x, seedBlock.y, seedBlock.z, st.gridSize, st.symmetryX, st.symmetryY, st.symmetryZ)) {
             val blk = byCoord[sc]
             if (blk != null && blk.colorArgb.normalizedVoxelColor() == targetColor && visited.add(sc)) {
                 queue.addLast(sc)
