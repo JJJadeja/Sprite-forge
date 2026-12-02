@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import com.spriteforge.studio.domain.model.FrameBox
+import com.spriteforge.studio.domain.model.FrameJuiceEvent
 import com.spriteforge.studio.domain.model.SpritePoint
 import com.spriteforge.studio.domain.model.SpriteProject
 import com.spriteforge.studio.engine.canvas2d.PixelRasterizer
@@ -22,6 +23,7 @@ data class AtlasFrameMeta(
     val pivotY: Int? = null,
     val boxes: List<FrameBox> = emptyList(),
     val sockets: List<SpritePoint> = emptyList(),
+    val juice: FrameJuiceEvent? = null,
     val trimmed: Boolean = false,
     val sourceX: Int = 0,
     val sourceY: Int = 0,
@@ -62,6 +64,7 @@ private data class TrimmedFrameInput(
     val pivotY: Int? = null,
     val boxes: List<FrameBox> = emptyList(),
     val sockets: List<SpritePoint> = emptyList(),
+    val juice: FrameJuiceEvent? = null,
     val ownsBitmap: Boolean = false
 )
 
@@ -167,6 +170,7 @@ object SpriteSheetPacker {
                     pivotY = frame.pivotY,
                     boxes = frame.boxes,
                     sockets = frame.sockets,
+                    juice = frame.juice,
                     trimmed = false,
                     sourceX = 0,
                     sourceY = 0,
@@ -211,6 +215,7 @@ object SpriteSheetPacker {
                 pivotY = frame.pivotY,
                 boxes = frame.boxes,
                 sockets = frame.sockets,
+                juice = frame.juice,
                 ownsBitmap = true
             )
         }
@@ -286,6 +291,7 @@ object SpriteSheetPacker {
                     pivotY = item.pivotY,
                     boxes = item.boxes,
                     sockets = item.sockets,
+                    juice = item.juice,
                     trimmed = item.trimmed,
                     sourceX = item.trimX,
                     sourceY = item.trimY,

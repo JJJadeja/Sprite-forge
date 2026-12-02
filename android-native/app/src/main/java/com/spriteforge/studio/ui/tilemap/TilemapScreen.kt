@@ -1,5 +1,6 @@
 package com.spriteforge.studio.ui.tilemap
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -27,12 +28,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Visibility
@@ -72,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.spriteforge.studio.engine.tilemap.AutoBiomeTheme
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
@@ -89,6 +93,10 @@ fun TilemapScreen(
     val state by vm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    BackHandler(enabled = state.isPlayTestMode) {
+        vm.togglePlayTestMode()
+    }
+
     val pngExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("image/png")
     ) { uri ->
@@ -105,6 +113,18 @@ fun TilemapScreen(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) vm.exportMapTmx(uri)
+    }
+
+    val zipExporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) vm.exportMapBundleZip(uri)
+    }
+
+    val html5Exporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        if (uri != null) vm.exportPlayableHtml5(uri)
     }
 
     LaunchedEffect(state.message) {
@@ -125,8 +145,8 @@ fun TilemapScreen(
         topBar = {
             Column {
                 StudioTopHeader(
-                    title = "Tilemap & Collision",
-                    subtitle = "${state.activeLayer.label} · ${state.gridSize}×${state.gridSize} · Rot ${(state.brushRotationSteps * 90)}°",
+                    title = "Tilemap & HD-2D Stage",
+                    subtitle = "${state.activeLayer.label} · ${state.gridSize}×${state.gridSize} · ${state.worldMood.label}",
                     actions = {
                         StudioHeaderAction(
                             icon = Icons.Default.Refresh,
@@ -140,8 +160,15 @@ fun TilemapScreen(
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.Archive,
-                            contentDescription = "Export Tilemap JSON",
-                            onClick = { jsonExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.json") }
+                            contentDescription = "Export Bundle ZIP (PNG + JSON + TMX + HTML5)",
+                            tint = Color(0xFF38BDF8),
+                            onClick = { zipExporter.launch("tilemap_bundle_${state.gridSize}x${state.gridSize}.zip") }
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.PlayCircle,
+                            contentDescription = "Export Playable HTML5 Game",
+                            tint = Color(0xFF34D399),
+                            onClick = { html5Exporter.launch("shilpypix_game_${state.gridSize}x${state.gridSize}.html") }
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.Layers,
@@ -228,11 +255,32 @@ fun TilemapScreen(
                         showProps = state.showProps,
                         showCollision = state.showCollision,
                         imagePalette = imagePalette,
+                        worldMood = state.worldMood,
+                        hd2dTorchEnabled = state.hd2dTorchEnabled,
+                        hudTheme = state.hudTheme,
                         heroName = state.heroName,
+                        heroWidth = state.heroWidth,
+                        heroHeight = state.heroHeight,
                         heroFrames = heroImages,
+                        heroAlbedos = state.heroAlbedos,
+                        heroNormals = state.heroNormals,
+                        heroJuiceEvents = state.heroJuiceEvents,
                         heroDirections = state.heroDirections,
                         heroFrameDelayMs = state.heroFrameDelayMs,
+                        bossConfig = state.bossConfig,
+                        weatherMode = state.weatherMode,
+                        livingTurfEnabled = state.livingTurfEnabled,
+                        onSelectWorldMood = vm::selectWorldMood,
+                        onToggleHd2dTorch = vm::toggleHd2dTorch,
+                        onSelectWeatherMode = vm::selectWeatherMode,
+                        onToggleLivingTurf = vm::toggleLivingTurf,
                         onToggleCollisionOverlay = { vm.toggleLayerVisibility(TileLayerKind.COLLISION) },
+                        onSelectBossArchetype = vm::selectBossArchetype,
+                        onCycleBossCard = vm::cycleBossCard,
+                        onAddBossCard = vm::addBossCard,
+                        onRemoveLastBossCard = vm::removeLastBossCard,
+                        onTogglePhase2Enrage = vm::togglePhase2Enrage,
+                        onExportHtml5Game = { html5Exporter.launch("shilpypix_game_${state.gridSize}x${state.gridSize}.html") },
                         onExitPlayTest = vm::togglePlayTestMode
                     )
                 }
@@ -399,6 +447,44 @@ fun TilemapScreen(
                                 onClick = vm::clearMap,
                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp)) },
                                 label = { Text("Clear", fontSize = 11.sp, color = Color(0xFFFCA5A5)) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { jsonExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.json") },
+                                label = { Text("JSON", fontSize = 11.sp) }
+                            )
+                        }
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::synthesizeBiomeFromSelectedTile,
+                                leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFACC15)) },
+                                label = { Text("Biome from Tile", fontSize = 11.sp, color = Color(0xFFFACC15), maxLines = 1, softWrap = false) }
+                            )
+                            AutoBiomeTheme.entries.forEach { theme ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { vm.applyBiomeTheme(theme) },
+                                    label = { Text(theme.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                            FilterChip(
+                                selected = state.bossConfig.bossSpriteTileId != null &&
+                                    state.bossConfig.bossSpriteTileId == state.selectedTileId,
+                                onClick = vm::toggleSelectedSpriteAsBoss,
+                                label = {
+                                    Text(
+                                        text = if (state.bossConfig.bossSpriteTileId != null && state.bossConfig.bossSpriteTileId == state.selectedTileId) "Boss Sprite ✓" else "Tile as Boss",
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             )
                         }
 

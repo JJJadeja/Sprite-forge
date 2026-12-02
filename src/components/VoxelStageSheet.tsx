@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Activity,
   Box,
   Compass,
   FlipHorizontal,
@@ -13,6 +14,12 @@ import {
   X
 } from 'lucide-react';
 import { ToolSettings } from '../types/sprite';
+import {
+  DEPTH_SCULPT_PROFILES,
+  DepthSculptProfile,
+  VOXEL_MOTION_PRESETS,
+  VoxelMotionPreset
+} from '../utils/voxelEngines';
 
 interface VoxelStageSheetProps {
   isOpen: boolean;
@@ -21,11 +28,15 @@ interface VoxelStageSheetProps {
   voxelsCount: number;
   toolSettings: ToolSettings;
   onUpdateToolSettings: (updates: Partial<ToolSettings>) => void;
-  onExtrude2D: () => void;
+  onExtrude2D: (profile?: DepthSculptProfile, depth?: number, symmetricZ?: boolean) => void;
   onRotate90: () => void;
   onMirrorModelX: () => void;
   onMirrorModelZ: () => void;
   onClearVoxels: () => void;
+  activeMotionPreset?: VoxelMotionPreset | null;
+  onSelectMotionPreset?: (preset: VoxelMotionPreset | null) => void;
+  showLimbZones?: boolean;
+  onToggleLimbZones?: () => void;
 }
 
 export const VoxelStageSheet: React.FC<VoxelStageSheetProps> = ({
@@ -39,9 +50,16 @@ export const VoxelStageSheet: React.FC<VoxelStageSheetProps> = ({
   onRotate90,
   onMirrorModelX,
   onMirrorModelZ,
-  onClearVoxels
+  onClearVoxels,
+  activeMotionPreset = null,
+  onSelectMotionPreset,
+  showLimbZones = false,
+  onToggleLimbZones
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [sculptProfile, setSculptProfile] = useState<DepthSculptProfile>('hero-rounded');
+  const [sculptDepth, setSculptDepth] = useState<number>(4);
+  const [sculptSymmetricZ, setSculptSymmetricZ] = useState<boolean>(true);
 
   if (!isOpen) return null;
 
@@ -59,7 +77,7 @@ export const VoxelStageSheet: React.FC<VoxelStageSheetProps> = ({
     >
       <div
         onClick={e => e.stopPropagation()}
-        className="w-full sm:w-88 bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-scale-fade"
+        className="w-full sm:w-96 bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-scale-fade"
       >
         <div className="sm:hidden w-10 h-1 bg-slate-700 rounded-full mx-auto mt-2.5" />
 
@@ -67,7 +85,7 @@ export const VoxelStageSheet: React.FC<VoxelStageSheetProps> = ({
           <div className="flex items-center gap-2">
             <Box className="w-4 h-4 text-indigo-400" />
             <div>
-              <h3 className="text-sm font-semibold text-white leading-tight">3D Stage & Model</h3>
+              <h3 className="text-sm font-semibold text-white leading-tight">3D Stage & Engines</h3>
               <p className="text-[11px] text-slate-400 font-mono tabular-nums">
                 {voxelsCount} voxels · {gridSize}³ volume
               </p>
@@ -122,6 +140,58 @@ export const VoxelStageSheet: React.FC<VoxelStageSheetProps> = ({
               </span>
             </button>
           </div>
+
+          {/* Zero-Rig Auto-Limb & Physics Animator */}
+          {onSelectMotionPreset && (
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-200 font-semibold flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-emerald-400" />
+                  <span>Zero-Rig Auto-Limb Animator</span>
+                </span>
+                {onToggleLimbZones && (
+                  <button
+                    onClick={onToggleLimbZones}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${
+                      showLimbZones
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
+                        : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {showLimbZones ? 'Zones ON' : 'Inspect Limbs'}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {VOXEL_MOTION_PRESETS.map(p => {
+                  const active = activeMotionPreset === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      disabled={voxelsCount === 0}
+                      onClick={() => onSelectMotionPreset(active ? null : p.id)}
+                      className={`min-h-[36px] px-2 rounded-xl border text-[11px] font-medium transition-all active:scale-95 disabled:opacity-35 ${
+                        active
+                          ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300 font-semibold'
+                          : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {activeMotionPreset && (
+                <button
+                  onClick={() => onSelectMotionPreset(null)}
+                  className="w-full py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-[11px]"
+                >
+                  Stop Motion Loop
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Build Floor Elevation Y */}
           <div className="space-y-2 pt-2 border-t border-slate-800">
@@ -228,19 +298,60 @@ export const VoxelStageSheet: React.FC<VoxelStageSheetProps> = ({
             </div>
           </div>
 
-          {/* Model Transforms & 2D Extrude */}
-          <div className="space-y-2 pt-2 border-t border-slate-800">
-            <span className="text-slate-300 font-medium block">Model Transforms</span>
+          {/* 2D -> 3D Depth Sculptor & Model Transforms */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-800">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-200 font-semibold">2D → 3D Depth Sculptor</span>
+              <span className="font-mono text-[11px] text-sky-400">{sculptDepth} vox</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {DEPTH_SCULPT_PROFILES.map(p => (
+                <button
+                  key={p.id}
+                  onClick={() => setSculptProfile(p.id)}
+                  className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-medium transition-colors ${
+                    sculptProfile === p.id
+                      ? 'bg-sky-500/20 border-sky-500/60 text-sky-300'
+                      : 'bg-slate-800/70 border-slate-700/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min="2"
+                max="10"
+                step="1"
+                value={sculptDepth}
+                onChange={e => setSculptDepth(parseInt(e.target.value, 10))}
+                className="flex-1 accent-sky-500 h-2 bg-slate-800 rounded-lg cursor-pointer"
+              />
+              <button
+                onClick={() => setSculptSymmetricZ(s => !s)}
+                className={`px-2 py-1 rounded-lg border text-[10px] font-semibold ${
+                  sculptSymmetricZ
+                    ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-300'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                {sculptSymmetricZ ? 'Mirror Z' : 'Flat Back'}
+              </button>
+            </div>
 
             <button
               onClick={() => {
-                onExtrude2D();
+                onExtrude2D(sculptProfile, sculptDepth, sculptSymmetricZ);
                 onClose();
               }}
               className="w-full min-h-[44px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md shadow-indigo-500/20"
             >
               <Wand2 className="w-4 h-4" />
-              <span>Extrude Active 2D Frame to 3D</span>
+              <span>Sculpt Active 2D Frame to 3D</span>
             </button>
 
             <div className="grid grid-cols-3 gap-2">

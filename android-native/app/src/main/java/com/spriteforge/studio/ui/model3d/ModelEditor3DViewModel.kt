@@ -22,6 +22,9 @@ import com.spriteforge.studio.domain.model.normalizedVoxelColor
 import com.spriteforge.studio.domain.model.toHexRgbString
 import com.spriteforge.studio.engine.baker3d.GlbVoxelExporter
 import com.spriteforge.studio.engine.baker3d.VoxFileCodec
+import com.spriteforge.studio.engine.model3d.VoxelAutoRigEngine
+import com.spriteforge.studio.engine.model3d.VoxelLimbZone
+import com.spriteforge.studio.engine.model3d.VoxelMotionPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -95,8 +98,17 @@ data class ModelEditor3DUiState(
     val cameraZoom: Float = 1.0f,
     val isolatedSliceY: Int? = null,
     val sliceClipboardCount: Int = 0,
+    val showLimbZoneOverlay: Boolean = false,
+    val motionIntensity: Float = 1.0f,
+    val activeMotionPreset: VoxelMotionPreset? = null,
     val statusMessage: String? = null
 ) {
+    val viewportVoxels: List<VoxelBlock>
+        get() = if (showLimbZoneOverlay) VoxelAutoRigEngine.generateZonePreviewVoxels(voxels) else voxels
+
+    val detectedLimbSummary: Map<VoxelLimbZone, Int>
+        get() = VoxelAutoRigEngine.classifyLimbs(voxels).zones
+
     val previousPoseVoxels: List<VoxelBlock>
         get() {
             if (!showPoseGhost || keyframes.size <= 1) return emptyList()
@@ -243,7 +255,7 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
                 cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
                 cameraZoom = 1.0f,
-                statusMessage = "Extruded ${seed.sourceName} (${seed.voxels.size} voxels)"
+                statusMessage = "Depth-Sculpted ${seed.sourceName} (${seed.profileLabel}, ${seed.voxels.size} voxels)"
             )
         }
         saveProjectImmediately()
@@ -566,97 +578,56 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
         scheduleAutoSave()
     }
 
-    fun generateWalkCycleRig() {
+    fun toggleLimbZoneOverlay() {
+        _uiState.update { st ->
+            val next = !st.showLimbZoneOverlay
+            val zoneCount = VoxelAutoRigEngine.classifyLimbs(st.voxels).zones.size
+            st.copy(
+                showLimbZoneOverlay = next,
+                statusMessage = if (next) "Auto-Rig detected $zoneCount limb/cape zones" else "Restored voxel colors"
+            )
+        }
+    }
+
+    fun setMotionIntensity(intensity: Float) {
+        _uiState.update { it.copy(motionIntensity = intensity.coerceIn(0.5f, 1.8f)) }
+    }
+
+    fun generateAutoMotionRig(preset: VoxelMotionPreset) {
         val st = _uiState.value
         if (st.voxels.isEmpty()) {
-            _uiState.update { it.copy(statusMessage = "Add voxels first to generate Walk rig") }
+            _uiState.update { it.copy(statusMessage = "Add voxels first to generate ${preset.label} rig") }
             return
         }
         playbackJob?.cancel()
-        val g = st.gridSize
-        val minY = st.voxels.minOf { it.y }
-        val maxY = st.voxels.maxOf { it.y }
-        val minX = st.voxels.minOf { it.x }
-        val maxX = st.voxels.maxOf { it.x }
-        val height = (maxY - minY + 1).coerceAtLeast(2)
-        val splitY = minY + (height / 2)
-        val midX = (minX + maxX) / 2f
-
-        fun buildWalkPose(leftStepZ: Int, rightStepZ: Int, bobY: Int, armSwing: Int): List<VoxelBlock> {
-            val map = LinkedHashMap<Triple<Int, Int, Int>, VoxelBlock>(st.voxels.size)
-            for (v in st.voxels) {
-                val isLeft = v.x < midX
-                val (nx, ny, nz) = if (v.y < splitY) {
-                    val dz = if (isLeft) leftStepZ else rightStepZ
-                    val lift = if (dz > 0) 1 else 0
-                    Triple(v.x, (v.y + lift).coerceIn(0, g - 1), (v.z + dz).coerceIn(0, g - 1))
-                } else {
-                    val sideSwing = if (v.x < minX + 2) armSwing else if (v.x > maxX - 2) -armSwing else 0
-                    Triple(v.x, (v.y + bobY).coerceIn(0, g - 1), (v.z + sideSwing).coerceIn(0, g - 1))
-                }
-                map[Triple(nx, ny, nz)] = v.copy(x = nx, y = ny, z = nz)
-            }
-            return map.values.toList()
-        }
-
-        val poses = listOf(
-            VoxelKeyframe(UUID.randomUUID().toString(), "Walk_ContactL", 140, buildWalkPose(1, -1, 0, -1)),
-            VoxelKeyframe(UUID.randomUUID().toString(), "Walk_PassL", 120, buildWalkPose(0, 1, 1, 0)),
-            VoxelKeyframe(UUID.randomUUID().toString(), "Walk_ContactR", 140, buildWalkPose(-1, 1, 0, 1)),
-            VoxelKeyframe(UUID.randomUUID().toString(), "Walk_PassR", 120, buildWalkPose(1, 0, 1, 0))
+        val poses = VoxelAutoRigEngine.generateMotionRig(
+            voxels = st.voxels,
+            gridSize = st.gridSize,
+            preset = preset,
+            intensity = st.motionIntensity
         )
+        if (poses.isEmpty()) return
         undoStack.clear()
         _uiState.update {
             it.copy(
                 keyframes = poses,
                 activeKeyframeIndex = 0,
                 voxels = poses.first().voxels,
+                activeMotionPreset = preset,
                 isPlayingAnimation = false,
                 canUndo = false,
-                statusMessage = "Generated 4-pose Walk Cycle rig"
+                statusMessage = "Auto-Rig: ${poses.size}-pose ${preset.label}"
             )
         }
         scheduleAutoSave()
     }
 
+    fun generateWalkCycleRig() {
+        generateAutoMotionRig(VoxelMotionPreset.WALK_CYCLE)
+    }
+
     fun generateIdleBreathRig() {
-        val st = _uiState.value
-        if (st.voxels.isEmpty()) return
-        playbackJob?.cancel()
-        val g = st.gridSize
-        val minY = st.voxels.minOf { it.y }
-        val maxY = st.voxels.maxOf { it.y }
-        val chestY = minY + ((maxY - minY) / 2).coerceAtLeast(1)
-
-        fun buildBreathPose(liftUpper: Int): List<VoxelBlock> {
-            val map = LinkedHashMap<Triple<Int, Int, Int>, VoxelBlock>(st.voxels.size)
-            for (v in st.voxels) {
-                val ny = if (v.y >= chestY) (v.y + liftUpper).coerceIn(0, g - 1) else v.y
-                map[Triple(v.x, ny, v.z)] = v.copy(y = ny)
-            }
-            return map.values.toList()
-        }
-
-        val base = st.voxels.toList()
-        val inhaled = buildBreathPose(1)
-        val poses = listOf(
-            VoxelKeyframe(UUID.randomUUID().toString(), "Idle_Rest", 240, base),
-            VoxelKeyframe(UUID.randomUUID().toString(), "Idle_Inhale", 220, inhaled),
-            VoxelKeyframe(UUID.randomUUID().toString(), "Idle_Hold", 220, inhaled),
-            VoxelKeyframe(UUID.randomUUID().toString(), "Idle_Exhale", 200, base)
-        )
-        undoStack.clear()
-        _uiState.update {
-            it.copy(
-                keyframes = poses,
-                activeKeyframeIndex = 0,
-                voxels = base,
-                isPlayingAnimation = false,
-                canUndo = false,
-                statusMessage = "Generated 4-pose Idle Breathe rig"
-            )
-        }
-        scheduleAutoSave()
+        generateAutoMotionRig(VoxelMotionPreset.IDLE_BREATHE)
     }
 
     fun generateTurntableRig() {

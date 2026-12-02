@@ -6,9 +6,21 @@ import android.graphics.Color
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.spriteforge.studio.data.local.HudThemeSeed
 import com.spriteforge.studio.data.local.ProjectStorage
 import com.spriteforge.studio.data.local.StudioBridge
+import com.spriteforge.studio.domain.model.FrameBox
+import com.spriteforge.studio.domain.model.FrameJuiceEvent
 import com.spriteforge.studio.engine.canvas2d.PixelRasterizer
+import com.spriteforge.studio.engine.tilemap.AutoBiomeGenerator
+import com.spriteforge.studio.engine.tilemap.AutoBiomeTheme
+import com.spriteforge.studio.engine.tilemap.BossArchetypePreset
+import com.spriteforge.studio.engine.tilemap.BossBehaviorCard
+import com.spriteforge.studio.engine.tilemap.BossPatternConfig
+import com.spriteforge.studio.engine.tilemap.Hd2dLightingEngine
+import com.spriteforge.studio.engine.tilemap.LivingWeatherMode
+import com.spriteforge.studio.engine.tilemap.PlayableHtml5Exporter
+import com.spriteforge.studio.engine.tilemap.WorldMoodPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +31,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.max
 
 data class TileBrushEntry(
@@ -65,10 +79,22 @@ data class TilemapUiState(
     val toolMode: TileToolMode = TileToolMode.PAINT,
     val showGrid: Boolean = true,
     val isPlayTestMode: Boolean = false,
+    val worldMood: WorldMoodPreset = WorldMoodPreset.TORCH_NIGHT,
+    val hd2dTorchEnabled: Boolean = true,
+    val hudTheme: HudThemeSeed? = null,
     val heroName: String = "Starter Knight",
+    val heroWidth: Int = 16,
+    val heroHeight: Int = 16,
     val heroBitmaps: List<Bitmap> = emptyList(),
+    val heroAlbedos: List<IntArray> = emptyList(),
+    val heroNormals: List<IntArray> = emptyList(),
+    val heroJuiceEvents: List<FrameJuiceEvent?> = emptyList(),
+    val heroBoxes: List<List<FrameBox>> = emptyList(),
     val heroDirections: Int = 1,
     val heroFrameDelayMs: Int = 140,
+    val bossConfig: BossPatternConfig = BossPatternConfig(),
+    val weatherMode: LivingWeatherMode = LivingWeatherMode.FIREFLIES,
+    val livingTurfEnabled: Boolean = true,
     val isBusy: Boolean = false,
     val message: String? = null
 )
@@ -81,26 +107,63 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
     init {
         refreshPalette()
         val defaultHero = createStarterKnightFrames()
-        _uiState.update { it.copy(heroBitmaps = defaultHero) }
+        val defaultAlbedos = defaultHero.map { bmp ->
+            IntArray(bmp.width * bmp.height).also { arr ->
+                bmp.getPixels(arr, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            }
+        }
+        val defaultNormals = defaultAlbedos.map { px ->
+            Hd2dLightingEngine.generateNormalMapFromPixels(16, 16, px)
+        }
+        _uiState.update {
+            it.copy(
+                heroBitmaps = defaultHero,
+                heroWidth = 16,
+                heroHeight = 16,
+                heroAlbedos = defaultAlbedos,
+                heroNormals = defaultNormals
+            )
+        }
         viewModelScope.launch {
             StudioBridge.playableHeroSeed.collect { seed ->
                 if (seed != null && seed.revision > lastHeroRevision) {
                     lastHeroRevision = seed.revision
-                    val bmps = withContext(Dispatchers.Default) {
-                        seed.framesPixels.map { px ->
+                    val (bmps, normals) = withContext(Dispatchers.Default) {
+                        val bList = seed.framesPixels.map { px ->
                             Bitmap.createBitmap(px, seed.width, seed.height, Bitmap.Config.ARGB_8888)
                         }
+                        val nList = if (seed.normalFramesPixels.size == seed.framesPixels.size) {
+                            seed.normalFramesPixels
+                        } else {
+                            seed.framesPixels.map { px ->
+                                Hd2dLightingEngine.generateNormalMapFromPixels(seed.width, seed.height, px)
+                            }
+                        }
+                        bList to nList
                     }
                     _uiState.update { cur ->
                         cur.heroBitmaps.forEach { if (!it.isRecycled) it.recycle() }
                         cur.copy(
                             heroName = seed.name,
+                            heroWidth = seed.width,
+                            heroHeight = seed.height,
                             heroBitmaps = bmps,
+                            heroAlbedos = seed.framesPixels,
+                            heroNormals = normals,
+                            heroJuiceEvents = seed.frameJuiceEvents,
+                            heroBoxes = seed.frameBoxes,
                             heroDirections = seed.directions,
                             heroFrameDelayMs = seed.frameDelayMs,
                             message = "Test Stage Hero: ${seed.name}"
                         )
                     }
+                }
+            }
+        }
+        viewModelScope.launch {
+            StudioBridge.sharedHudTheme.collect { hud ->
+                if (hud != null) {
+                    _uiState.update { it.copy(hudTheme = hud) }
                 }
             }
         }
@@ -218,8 +281,158 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
             val next = !st.isPlayTestMode
             st.copy(
                 isPlayTestMode = next,
-                message = if (next) "Play Test Stage Active (${st.heroName})" else "Returned to Tilemap Editor"
+                message = if (next) "HD-2D Play Stage (${st.heroName})" else "Returned to Tilemap Editor"
             )
+        }
+    }
+
+    fun selectWorldMood(mood: WorldMoodPreset) {
+        _uiState.update { it.copy(worldMood = mood, message = "World Mood: ${mood.label}") }
+    }
+
+    fun toggleHd2dTorch() {
+        _uiState.update { st ->
+            val next = !st.hd2dTorchEnabled
+            st.copy(
+                hd2dTorchEnabled = next,
+                message = if (next) "HD-2D Dynamic Torchlight On" else "HD-2D Torchlight Off"
+            )
+        }
+    }
+
+    fun selectWeatherMode(mode: LivingWeatherMode) {
+        _uiState.update { it.copy(weatherMode = mode, message = "Living Weather: ${mode.label}") }
+    }
+
+    fun toggleLivingTurf() {
+        _uiState.update { st ->
+            val next = !st.livingTurfEnabled
+            st.copy(
+                livingTurfEnabled = next,
+                message = if (next) "Interactive Grass & Water Ripples On" else "Living Turf Off"
+            )
+        }
+    }
+
+    fun selectBossArchetype(archetype: BossArchetypePreset) {
+        _uiState.update { st ->
+            st.copy(
+                bossConfig = st.bossConfig.copy(
+                    archetype = archetype,
+                    cards = archetype.defaultCards,
+                    phase2Enrage = archetype.defaultPhase2Enrage
+                ),
+                message = "Boss AI: ${archetype.label} (${archetype.maxHp} HP)"
+            )
+        }
+    }
+
+    fun cycleBossCard(index: Int) {
+        _uiState.update { st ->
+            val curCards = st.bossConfig.cards.toMutableList()
+            if (index !in curCards.indices) return@update st
+            val nextCard = curCards[index].next()
+            curCards[index] = nextCard
+            st.copy(
+                bossConfig = st.bossConfig.copy(cards = curCards),
+                message = "Pattern #${index + 1}: ${nextCard.label}"
+            )
+        }
+    }
+
+    fun addBossCard() {
+        _uiState.update { st ->
+            val cur = st.bossConfig.cards
+            if (cur.size >= 6) return@update st
+            val appended = cur + BossBehaviorCard.DASH_LUNGE
+            st.copy(
+                bossConfig = st.bossConfig.copy(cards = appended),
+                message = "Added Pattern Card #${appended.size}"
+            )
+        }
+    }
+
+    fun removeLastBossCard() {
+        _uiState.update { st ->
+            val cur = st.bossConfig.cards
+            if (cur.size <= 1) return@update st
+            st.copy(
+                bossConfig = st.bossConfig.copy(cards = cur.dropLast(1)),
+                message = "Removed last Pattern Card"
+            )
+        }
+    }
+
+    fun togglePhase2Enrage() {
+        _uiState.update { st ->
+            val next = !st.bossConfig.phase2Enrage
+            st.copy(
+                bossConfig = st.bossConfig.copy(phase2Enrage = next),
+                message = if (next) "Boss Phase 2 Enrage On" else "Boss Phase 2 Enrage Off"
+            )
+        }
+    }
+
+    fun toggleSelectedSpriteAsBoss() {
+        _uiState.update { st ->
+            val selectedId = st.selectedTileId ?: return@update st
+            val nextId = if (st.bossConfig.bossSpriteTileId == selectedId) null else selectedId
+            val name = st.palette.firstOrNull { it.id == selectedId }?.name ?: "Sprite"
+            st.copy(
+                bossConfig = st.bossConfig.copy(bossSpriteTileId = nextId),
+                message = if (nextId != null) "Boss Sprite set to $name" else "Boss uses procedural pixel boss"
+            )
+        }
+    }
+
+    fun applyBiomeTheme(theme: AutoBiomeTheme) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            val pack = withContext(Dispatchers.Default) {
+                AutoBiomeGenerator.synthesizeBiomeFromTheme(theme, st.gridSize)
+            }
+            val newIds = pack.generatedTiles.map { it.id }.toSet()
+            val mergedPalette = pack.generatedTiles + st.palette.filterNot { it.id in newIds }
+            _uiState.update { cur ->
+                cur.copy(
+                    palette = mergedPalette,
+                    selectedTileId = pack.generatedTiles.firstOrNull()?.id ?: cur.selectedTileId,
+                    groundCells = pack.groundCells,
+                    propCells = pack.propCells,
+                    collisionCells = pack.collisionCells,
+                    autoTileEnabled = true,
+                    toolMode = TileToolMode.PAINT,
+                    message = "Auto-Biome: ${theme.label} (${pack.generatedTiles.size} cohesive tiles)"
+                )
+            }
+        }
+    }
+
+    fun synthesizeBiomeFromSelectedTile() {
+        val st = _uiState.value
+        val seedTile = st.palette.firstOrNull { it.id == st.selectedTileId }
+        if (seedTile == null) {
+            _uiState.update { it.copy(message = "Select a tile first to grow a biome from it") }
+            return
+        }
+        viewModelScope.launch {
+            val pack = withContext(Dispatchers.Default) {
+                AutoBiomeGenerator.synthesizeBiomeFromSeedBitmap(seedTile.name, seedTile.bitmap, st.gridSize)
+            }
+            val newIds = pack.generatedTiles.map { it.id }.toSet()
+            val mergedPalette = pack.generatedTiles + st.palette.filterNot { it.id in newIds }
+            _uiState.update { cur ->
+                cur.copy(
+                    palette = mergedPalette,
+                    selectedTileId = pack.generatedTiles.firstOrNull()?.id ?: cur.selectedTileId,
+                    groundCells = pack.groundCells,
+                    propCells = pack.propCells,
+                    collisionCells = pack.collisionCells,
+                    autoTileEnabled = true,
+                    toolMode = TileToolMode.PAINT,
+                    message = "Grew 4-part Auto-Biome from ${seedTile.name}"
+                )
+            }
         }
     }
 
@@ -535,6 +748,126 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isBusy = false, message = err.message ?: "TMX export failed")
+                }
+            }
+        }
+    }
+
+    fun exportMapBundleZip(destUri: Uri) {
+        val st = _uiState.value
+        val paletteMap = st.palette.associateBy { it.id }
+        val cellPx = (st.palette.maxOfOrNull { max(it.width, it.height) } ?: 16).coerceIn(16, 64)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val outBmp = renderCompositeMapBitmap(st.gridSize, cellPx, st.groundCells, st.propCells, paletteMap)
+                    val moodBmp = Hd2dLightingEngine.applyMoodShiftToBitmap(outBmp, st.worldMood)
+                    val jsonText = buildTilemapJson(st.gridSize, cellPx, st.groundCells, st.propCells, st.collisionCells, st.palette)
+                    val tmxText = buildTmxXml(st.gridSize, cellPx, st.groundCells, st.propCells, st.collisionCells, st.palette)
+
+                    val stream = getApplication<Application>().contentResolver.openOutputStream(destUri)
+                        ?: error("Could not open SAF output stream")
+                    ZipOutputStream(BufferedOutputStream(stream)).use { zip ->
+                        zip.putNextEntry(ZipEntry("tilemap.png"))
+                        outBmp.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                        zip.closeEntry()
+
+                        if (st.worldMood != WorldMoodPreset.DAYLIGHT) {
+                            zip.putNextEntry(ZipEntry("tilemap_${st.worldMood.name.lowercase()}.png"))
+                            moodBmp.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                            zip.closeEntry()
+                        }
+
+                        zip.putNextEntry(ZipEntry("tilemap.json"))
+                        zip.write(jsonText.toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
+
+                        zip.putNextEntry(ZipEntry("tilemap.tmx"))
+                        zip.write(tmxText.toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
+
+                        val htmlGame = PlayableHtml5Exporter.generateHtml(
+                            title = "${st.heroName} Stage",
+                            gridSize = st.gridSize,
+                            groundCells = st.groundCells,
+                            propCells = st.propCells,
+                            collisionCells = st.collisionCells,
+                            palette = st.palette,
+                            worldMood = st.worldMood,
+                            hd2dTorchEnabled = st.hd2dTorchEnabled,
+                            heroName = st.heroName,
+                            heroFrames = st.heroBitmaps,
+                            heroDirections = st.heroDirections,
+                            heroFrameDelayMs = st.heroFrameDelayMs,
+                            bossConfig = st.bossConfig,
+                            weatherMode = st.weatherMode,
+                            livingTurfEnabled = st.livingTurfEnabled
+                        )
+                        zip.putNextEntry(ZipEntry("playable_game.html"))
+                        zip.write(htmlGame.toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
+
+                        st.palette.forEach { entry ->
+                            val safeId = entry.id.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                            zip.putNextEntry(ZipEntry("tiles/$safeId.png"))
+                            entry.bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                            zip.closeEntry()
+                        }
+                    }
+                    outBmp.recycle()
+                    moodBmp.recycle()
+                }
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(isBusy = false, message = "Exported Tilemap ZIP (+ playable_game.html & ${st.palette.size} tiles)")
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, message = err.message ?: "Tilemap ZIP export failed")
+                }
+            }
+        }
+    }
+
+    fun exportPlayableHtml5(destUri: Uri) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val htmlText = withContext(Dispatchers.Default) {
+                    PlayableHtml5Exporter.generateHtml(
+                        title = "${st.heroName} vs ${st.bossConfig.archetype.label}",
+                        gridSize = st.gridSize,
+                        groundCells = st.groundCells,
+                        propCells = st.propCells,
+                        collisionCells = st.collisionCells,
+                        palette = st.palette,
+                        worldMood = st.worldMood,
+                        hd2dTorchEnabled = st.hd2dTorchEnabled,
+                        heroName = st.heroName,
+                        heroFrames = st.heroBitmaps,
+                        heroDirections = st.heroDirections,
+                        heroFrameDelayMs = st.heroFrameDelayMs,
+                        bossConfig = st.bossConfig,
+                        weatherMode = st.weatherMode,
+                        livingTurfEnabled = st.livingTurfEnabled
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    val stream = getApplication<Application>().contentResolver.openOutputStream(destUri)
+                        ?: error("Could not open SAF output stream")
+                    BufferedOutputStream(stream).use { out ->
+                        out.write(htmlText.toByteArray(Charsets.UTF_8))
+                    }
+                }
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(isBusy = false, message = "Exported Playable HTML5 Game (${st.bossConfig.archetype.label})")
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, message = err.message ?: "HTML5 Game export failed")
                 }
             }
         }

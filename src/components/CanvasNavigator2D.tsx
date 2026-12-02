@@ -394,7 +394,7 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
             {isKeyframeMorphAvailable && onOpenMorphModal && (
               <button
                 onClick={onOpenMorphModal}
-                title="Morph / Interpolate Keyframes"
+                title="FX Studio: Morph, Finger Puppet, Shatter & Swap-Gear"
                 className="p-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/30 text-purple-400 border border-purple-500/30 active:scale-95 transition-all"
               >
                 <GitFork className="w-4 h-4 rotate-90" />
@@ -502,6 +502,18 @@ export const CanvasNavigator2D: React.FC<CanvasNavigator2DProps> = ({
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
+
+          {/* Quick FX Studio Button */}
+          {isKeyframeMorphAvailable && onOpenMorphModal && (
+            <button
+              onClick={onOpenMorphModal}
+              title="FX Studio: Morph, Finger Puppet, Shatter & Swap-Gear"
+              aria-label="Open FX Studio"
+              className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 transition-all active:scale-95"
+            >
+              <GitFork className="w-3.5 h-3.5 rotate-90" />
+            </button>
+          )}
 
           {/* Expand Precision D-Pad Button */}
           <button

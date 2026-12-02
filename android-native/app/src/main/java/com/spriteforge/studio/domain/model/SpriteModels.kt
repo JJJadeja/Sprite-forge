@@ -1,5 +1,6 @@
 package com.spriteforge.studio.domain.model
 
+import com.spriteforge.studio.engine.audio.ChiptuneSfxPreset
 import kotlinx.serialization.Serializable
 
 enum class CanvasTool {
@@ -132,6 +133,15 @@ data class PaletteSwapMap(
 )
 
 @Serializable
+data class FrameJuiceEvent(
+    val sfxPreset: ChiptuneSfxPreset = ChiptuneSfxPreset.NONE,
+    val hitStopMs: Int = 0,
+    val shakePx: Int = 0,
+    val sparkColorHex: Long = 0xFFFACC15L,
+    val sparkCount: Int = 0
+)
+
+@Serializable
 data class SpriteFrame(
     val id: String,
     val name: String,
@@ -141,12 +151,14 @@ data class SpriteFrame(
     val pivotX: Int? = null,
     val pivotY: Int? = null,
     val boxes: List<FrameBox> = emptyList(),
-    val sockets: List<SpritePoint> = emptyList()
+    val sockets: List<SpritePoint> = emptyList(),
+    val juice: FrameJuiceEvent? = null
 ) {
     fun clone(): SpriteFrame = copy(
         layers = layers.map { it.clone() },
         boxes = boxes.toList(),
-        sockets = sockets.toList()
+        sockets = sockets.toList(),
+        juice = juice?.copy()
     )
 }
 

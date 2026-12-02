@@ -29,6 +29,7 @@ import com.spriteforge.studio.domain.model.EngineExportFormat
 import com.spriteforge.studio.domain.model.EngineExportProfile
 import com.spriteforge.studio.domain.model.FrameBox
 import com.spriteforge.studio.domain.model.FrameBoxKind
+import com.spriteforge.studio.domain.model.FrameJuiceEvent
 import com.spriteforge.studio.domain.model.FrameTag
 import com.spriteforge.studio.domain.model.HueShiftRampGenerator
 import com.spriteforge.studio.domain.model.LayerBlendMode
@@ -44,7 +45,14 @@ import com.spriteforge.studio.domain.model.SpriteFrame
 import com.spriteforge.studio.domain.model.SpritePoint
 import com.spriteforge.studio.domain.model.SpriteProject
 import com.spriteforge.studio.domain.model.SymmetryAxis
+import com.spriteforge.studio.engine.audio.ChiptuneSfxEngine
+import com.spriteforge.studio.engine.audio.ChiptuneSfxPreset
 import com.spriteforge.studio.engine.baker3d.SpriteSheetPacker
+import com.spriteforge.studio.engine.canvas2d.DestructibleShatterEngine
+import com.spriteforge.studio.engine.canvas2d.FactionColorGene
+import com.spriteforge.studio.engine.canvas2d.FingerPathChoreographer
+import com.spriteforge.studio.engine.canvas2d.GearHeadPreset
+import com.spriteforge.studio.engine.canvas2d.GearWeaponPreset
 import com.spriteforge.studio.engine.canvas2d.OnionSkinGhost
 import com.spriteforge.studio.engine.canvas2d.OnionSkinRenderer
 import com.spriteforge.studio.engine.canvas2d.OnionSkinSettings
@@ -54,7 +62,9 @@ import com.spriteforge.studio.engine.canvas2d.PixelSelectionRect
 import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxGenerator
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
+import com.spriteforge.studio.engine.canvas2d.ShatterStyle
 import com.spriteforge.studio.engine.canvas2d.SmearDirection
+import com.spriteforge.studio.engine.canvas2d.SwapGearGeneticsEngine
 import com.spriteforge.studio.engine.filters.MedianCutQuantizer
 import com.spriteforge.studio.engine.filters.PaletteQuantizer
 import com.spriteforge.studio.engine.filters.PixelArtProcessor
@@ -62,6 +72,7 @@ import com.spriteforge.studio.engine.filters.applyBayerDitheringWithPattern
 import com.spriteforge.studio.engine.filters.cycleBayerPattern
 import com.spriteforge.studio.engine.filters.intensityToSpread
 import com.spriteforge.studio.engine.filters.prepareDitheredLayerExport
+import com.spriteforge.studio.engine.model3d.DepthSculptProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,6 +159,7 @@ data class Editor2DUiState(
     val pixelPerfectEnabled: Boolean = false,
     val valueCheckGrayscale: Boolean = false,
     val tightTrimPack: Boolean = false,
+    val playbackShakePx: Int = 0,
     val statusBanner: String? = null
 )
 
@@ -764,6 +776,103 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshBitmaps()
         scheduleAutoSave()
+    }
+
+    fun choreographFingerPath(
+        rawPathNormalized: List<Pair<Float, Float>>,
+        frameCount: Int = 6,
+        squashStretch: Boolean = true,
+        addSmearTrail: Boolean = true,
+        autoAttachSfx: Boolean = true,
+        appendFrames: Boolean = true
+    ) {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        val generated = FingerPathChoreographer.choreographFromPath(
+            sourceFrame = sourceFrame,
+            width = st.project.width,
+            height = st.project.height,
+            rawPathNormalized = rawPathNormalized,
+            frameCount = frameCount,
+            squashStretch = squashStretch,
+            addSmearTrail = addSmearTrail,
+            autoAttachSfx = autoAttachSfx
+        )
+        if (generated.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Draw a longer finger path first") }
+            return
+        }
+        applyGeneratedFrames(
+            generated = generated,
+            tagName = "Puppet",
+            appendFrames = appendFrames,
+            banner = "Puppet Choreographer created ${generated.size} keyframes!"
+        )
+    }
+
+    fun generateShatterAnimation(style: ShatterStyle, appendFrames: Boolean = true) {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        val generated = DestructibleShatterEngine.generateShatterFrames(
+            sourceFrame = sourceFrame,
+            width = st.project.width,
+            height = st.project.height,
+            style = style
+        )
+        if (generated.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Paint pixels first before shattering") }
+            return
+        }
+        applyGeneratedFrames(
+            generated = generated,
+            tagName = style.tag,
+            appendFrames = appendFrames,
+            banner = "${style.label}: ${generated.size} physics break frames ready!"
+        )
+    }
+
+    fun applySwapGearVariant(
+        gene: FactionColorGene,
+        head: GearHeadPreset,
+        weapon: GearWeaponPreset,
+        appendFrames: Boolean = true
+    ) {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        val variant = SwapGearGeneticsEngine.generateSingleVariant(
+            sourceFrame = sourceFrame,
+            width = st.project.width,
+            height = st.project.height,
+            gene = gene,
+            head = head,
+            weapon = weapon
+        )
+        applyGeneratedFrames(
+            generated = listOf(variant),
+            tagName = "Gear",
+            appendFrames = appendFrames,
+            banner = "Spawned ${gene.label} (${head.label} + ${weapon.label}) variant"
+        )
+    }
+
+    fun generateSwapGearSquad(appendFrames: Boolean = true) {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        val squad = SwapGearGeneticsEngine.generateSquadBatch(
+            sourceFrame = sourceFrame,
+            width = st.project.width,
+            height = st.project.height
+        )
+        applyGeneratedFrames(
+            generated = squad,
+            tagName = "Squad",
+            appendFrames = appendFrames,
+            banner = "Swap-Gear Genetics spawned ${squad.size} faction variants!"
+        )
     }
 
     private fun applyGeneratedFrames(
@@ -1876,10 +1985,12 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             width = st.project.width,
             height = st.project.height,
             framesPixels = framesPx,
+            frameJuiceEvents = st.project.frames.map { it.juice },
+            frameBoxes = st.project.frames.map { it.boxes },
             directions = 1,
             frameDelayMs = delay
         )
-        _uiState.update { it.copy(statusBanner = "Loaded ${st.project.name} into Tilemap Test Stage") }
+        _uiState.update { it.copy(statusBanner = "Loaded ${st.project.name} into HD-2D Tilemap Stage") }
         return true
     }
 
@@ -2080,7 +2191,34 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun extrudeActiveFrameTo3D(): Boolean {
+    fun updateActiveFrameJuice(juice: FrameJuiceEvent?) {
+        val st = _uiState.value
+        val cleaned = if (juice != null && juice.sfxPreset == ChiptuneSfxPreset.NONE && juice.hitStopMs <= 0 && juice.shakePx <= 0 && juice.sparkCount <= 0) {
+            null
+        } else {
+            juice
+        }
+        val updatedFrames = st.project.frames.mapIndexed { idx, f ->
+            if (idx == st.activeFrameIndex) f.copy(juice = cleaned) else f
+        }
+        _uiState.update {
+            it.copy(
+                project = st.project.copy(frames = updatedFrames),
+                statusBanner = if (cleaned != null) "Saved F${st.activeFrameIndex + 1} juice (${cleaned.sfxPreset.label})" else "Cleared F${st.activeFrameIndex + 1} juice"
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun testChiptuneSfx(preset: ChiptuneSfxPreset) {
+        ChiptuneSfxEngine.play(preset)
+    }
+
+    fun extrudeActiveFrameTo3D(
+        profile: DepthSculptProfile = DepthSculptProfile.HERO_ROUNDED,
+        maxDepth: Int = 6,
+        symmetricZ: Boolean = true
+    ): Boolean {
         val st = _uiState.value
         val w = st.project.width
         val h = st.project.height
@@ -2088,7 +2226,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         st.compositeBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
         val hasOpaque = pixels.any { ((it ushr 24) and 0xFF) >= 16 }
         if (!hasOpaque) {
-            _uiState.update { it.copy(statusBanner = "Draw pixels on the active frame before extruding to 3D") }
+            _uiState.update { it.copy(statusBanner = "Draw pixels on the active frame before sculpting to 3D") }
             return false
         }
         StudioBridge.pushExtrudeFrom2D(
@@ -2096,7 +2234,10 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             width = w,
             height = h,
             pixels = pixels,
-            palette = st.project.palette
+            palette = st.project.palette,
+            extrudeDepth = maxDepth,
+            profile = profile,
+            symmetricZ = symmetricZ
         )
         return true
     }
@@ -3076,7 +3217,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() {
         val next = !_uiState.value.isPlaying
-        _uiState.update { it.copy(isPlaying = next) }
+        _uiState.update { it.copy(isPlaying = next, playbackShakePx = 0) }
         playbackJob?.cancel()
         if (next) {
             playbackJob = viewModelScope.launch {
@@ -3089,8 +3230,19 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val startIdx = activeTag?.fromFrame?.coerceIn(0, count - 1) ?: 0
                     val endIdx = activeTag?.toFrame?.coerceIn(startIdx, count - 1) ?: (count - 1)
+                    val curFrame = st.project.frames.getOrNull(st.activeFrameIndex)
+                    val curJuice = curFrame?.juice
+                    if (curJuice != null) {
+                        if (curJuice.sfxPreset != ChiptuneSfxPreset.NONE) {
+                            ChiptuneSfxEngine.play(curJuice.sfxPreset)
+                        }
+                        if (curJuice.shakePx > 0) {
+                            _uiState.update { it.copy(playbackShakePx = curJuice.shakePx) }
+                        }
+                    }
                     val defaultDelay = (1000L / st.project.fps.coerceAtLeast(1)).coerceAtLeast(25L)
-                    val frameDelay = st.project.frames.getOrNull(st.activeFrameIndex)?.customDurationMs?.toLong() ?: defaultDelay
+                    val hitStopBonus = (curJuice?.hitStopMs ?: 0).coerceIn(0, 220).toLong()
+                    val frameDelay = (curFrame?.customDurationMs?.toLong() ?: defaultDelay) + hitStopBonus
                     delay(frameDelay)
                     _uiState.update { cur ->
                         val nextFrame = if (endIdx <= startIdx) {
@@ -3109,7 +3261,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                             if (cur.activeFrameIndex < startIdx || cur.activeFrameIndex >= endIdx) startIdx
                             else cur.activeFrameIndex + 1
                         }
-                        cur.copy(activeFrameIndex = nextFrame)
+                        cur.copy(activeFrameIndex = nextFrame, playbackShakePx = 0)
                     }
                     refreshBitmaps()
                 }

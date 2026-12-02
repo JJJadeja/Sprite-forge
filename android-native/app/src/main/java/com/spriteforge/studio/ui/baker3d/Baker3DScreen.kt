@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -200,6 +201,13 @@ fun Baker3DScreen(
                     title = state.modelDisplayName ?: "Sprite Baker",
                     subtitle = "${state.config.directions}-Dir · ${state.config.pixelSize}px · ${state.config.exportFormat.label}$poseSuffix",
                     actions = {
+                        StudioHeaderAction(
+                            icon = Icons.Default.PlayArrow,
+                            contentDescription = "Test Baked Hero in Level",
+                            enabled = state.bakedSheet != null && !state.isBaking,
+                            tint = Color(0xFF34D399),
+                            onClick = { onSwitchMode(StudioRoutes.TILEMAP) }
+                        )
                         StudioHeaderAction(
                             icon = Icons.Default.ViewInAr,
                             contentDescription = "Sync Active 3D Model",
@@ -545,26 +553,29 @@ fun Baker3DScreen(
                     )
                 }
 
-                // Pinned 3-button primary action row
+                // Pinned primary action row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val btnPad = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     OutlinedButton(
                         onClick = { modelPicker.launch(arrayOf("*/*")) },
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" GLB", fontSize = 11.sp)
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(" GLB", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
 
                     Button(
                         onClick = vm::bakeSpriteSheet,
                         enabled = state.modelUri != null && !state.isBaking,
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Bake", fontSize = 11.sp)
+                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(" Bake", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -574,10 +585,21 @@ fun Baker3DScreen(
                             }
                         },
                         enabled = state.bakedSheet != null && !state.isBaking,
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Edit 2D", fontSize = 11.sp)
+                        Icon(Icons.Default.Brush, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(" Edit 2D", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
+
+                    OutlinedButton(
+                        onClick = { onSwitchMode(StudioRoutes.TILEMAP) },
+                        enabled = state.bakedSheet != null && !state.isBaking,
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF34D399))
+                        Text(" Stage", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }

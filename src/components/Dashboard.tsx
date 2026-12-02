@@ -26,7 +26,8 @@ import {
   Cloud,
   RotateCcw,
   FolderArchive,
-  Github
+  Github,
+  Shapes
 } from 'lucide-react';
 import { RestorePointsManager } from './RestorePointsManager';
 import { getAllRestorePoints } from '../utils/backupStorage';
@@ -40,6 +41,7 @@ interface DashboardProps {
   onOpenGesturesGuide: () => void;
   onOpenApkBundle?: () => void;
   onOpenGitHubPush?: () => void;
+  onOpenIconGallery?: () => void;
   isFrameView: boolean;
   onToggleFrameView: () => void;
   initialTab?: 'gallery' | 'backups';
@@ -54,6 +56,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenGesturesGuide,
   onOpenApkBundle,
   onOpenGitHubPush,
+  onOpenIconGallery,
   isFrameView,
   onToggleFrameView,
   initialTab,
@@ -223,6 +226,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
             >
               <Github className="w-4 h-4" />
               <span className="hidden sm:inline">GitHub</span>
+            </button>
+          )}
+
+          {onOpenIconGallery && (
+            <button
+              onClick={onOpenIconGallery}
+              title="Compare App Icon Concepts"
+              aria-label="App Icon Concepts"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all whitespace-nowrap"
+            >
+              <Shapes className="w-4 h-4 text-amber-400" />
+              <span className="hidden sm:inline">Icons</span>
             </button>
           )}
 

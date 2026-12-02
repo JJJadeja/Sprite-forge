@@ -77,6 +77,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -104,6 +105,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spriteforge.studio.data.local.StudioPreferencesStore
@@ -116,6 +118,8 @@ import com.spriteforge.studio.domain.model.VoxelStampPreset
 import com.spriteforge.studio.domain.model.VoxelTemplates
 import com.spriteforge.studio.domain.model.materialFor
 import com.spriteforge.studio.domain.model.toHexRgbString
+import com.spriteforge.studio.engine.model3d.VoxelLimbZone
+import com.spriteforge.studio.engine.model3d.VoxelMotionPreset
 import com.spriteforge.studio.ui.components.HueSlidingBar
 import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
 import com.spriteforge.studio.ui.components.ToneSlidingBar
@@ -298,7 +302,7 @@ fun ModelEditor3DScreen(
                     }
             ) {
                 VoxelPbrViewportCanvas(
-                    voxels = state.voxels,
+                    voxels = state.viewportVoxels,
                     ghostVoxels = state.previousPoseVoxels,
                     gridSize = state.gridSize,
                     voxelMaterials = state.voxelMaterials,
@@ -775,29 +779,36 @@ fun ModelEditor3DScreen(
                                 Text(" Ghost", fontSize = 10.sp, color = Color.White)
                             }
                             Text(
-                                text = "Walk 4×",
+                                text = if (state.showLimbZoneOverlay) "Limbs On" else "Limb Zones",
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFCBD5E1),
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.showLimbZoneOverlay) Color(0xFF020617) else Color(0xFFA78BFA),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF111827))
-                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
-                                    .clickable(onClick = vm::generateWalkCycleRig)
+                                    .background(if (state.showLimbZoneOverlay) Color(0xFFA78BFA) else Color(0xFF1E1B4B))
+                                    .border(1.dp, Color(0xFFA78BFA).copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                    .clickable(onClick = vm::toggleLimbZoneOverlay)
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
-                            Text(
-                                text = "Idle 4×",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFCBD5E1),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF111827))
-                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
-                                    .clickable(onClick = vm::generateIdleBreathRig)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            VoxelMotionPreset.entries.forEach { preset ->
+                                val isPresetActive = state.activeMotionPreset == preset
+                                Text(
+                                    text = preset.label,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isPresetActive) Color(0xFF38BDF8) else Color(0xFFCBD5E1),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isPresetActive) Color(0xFF0C4A6E) else Color(0xFF111827))
+                                        .border(
+                                            1.dp,
+                                            if (isPresetActive) Color(0xFF38BDF8) else Color(0xFF334155),
+                                            RoundedCornerShape(6.dp)
+                                        )
+                                        .clickable { vm.generateAutoMotionRig(preset) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                             Text(
                                 text = "Spin 4×",
                                 fontSize = 10.sp,
@@ -840,6 +851,57 @@ fun ModelEditor3DScreen(
                                         .background(Color(0xFF1E293B))
                                         .clickable { vm.deleteKeyframe() }
                                         .padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        if (state.showLimbZoneOverlay) {
+                            val zones = state.detectedLimbSummary
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                VoxelLimbZone.entries.forEach { z ->
+                                    val count = zones[z] ?: 0
+                                    if (count > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF0F172A))
+                                                .border(1.dp, Color(z.previewColorArgb).copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(z.previewColorArgb))
+                                            )
+                                            Text("${z.label}:$count", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Physics Stride", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                                Slider(
+                                    value = state.motionIntensity,
+                                    onValueChange = vm::setMotionIntensity,
+                                    valueRange = 0.5f..1.8f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${(state.motionIntensity * 100f).roundToInt()}%",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFF38BDF8)
                                 )
                             }
                         }

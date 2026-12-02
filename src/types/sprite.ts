@@ -47,6 +47,7 @@ export interface Frame {
   id: string;
   name: string;
   durationMs: number;
+  sfx?: 'none' | 'slash' | 'hit' | 'jump' | 'step' | 'coin' | 'laser' | 'boom' | 'powerup';
   layers: Layer[];
 }
 

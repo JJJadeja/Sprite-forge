@@ -239,6 +239,18 @@ object SafBundleExporter {
                         }
                         put("sockets", socketsArr)
                     }
+                    f.juice?.let { j ->
+                        put(
+                            "juice",
+                            JSONObject().apply {
+                                put("sfx", j.sfxPreset.name)
+                                put("hitStopMs", j.hitStopMs)
+                                put("shakePx", j.shakePx)
+                                put("sparkCount", j.sparkCount)
+                                put("sparkColorHex", String.format(Locale.US, "#%06X", (j.sparkColorHex and 0xFFFFFFL).toInt()))
+                            }
+                        )
+                    }
                 }
                 framesArr.put(obj)
             }
@@ -346,14 +358,15 @@ object SafBundleExporter {
                 if (clipIdx < animClips.lastIndex) sb.append(", ")
             }
             sb.append("]\n")
-            val annotatedFrames = meta.frames.filter { it.pivotX != null || it.boxes.isNotEmpty() || it.sockets.isNotEmpty() }
+            val annotatedFrames = meta.frames.filter { it.pivotX != null || it.boxes.isNotEmpty() || it.sockets.isNotEmpty() || it.juice != null }
             if (annotatedFrames.isNotEmpty()) {
-                sb.append("\n; ShilpyPix Gameplay Annotations\n")
+                sb.append("\n; ShilpyPix Gameplay & Combat Juice Annotations\n")
                 annotatedFrames.forEach { f ->
                     val pivotLabel = if (f.pivotX != null && f.pivotY != null) "pivot=(${f.pivotX},${f.pivotY})" else ""
                     val boxLabel = f.boxes.joinToString(",") { "${it.kind.name}:${it.name}[${it.x},${it.y},${it.w},${it.h}]" }
                     val sockLabel = f.sockets.joinToString(",") { "${it.name}(${it.x},${it.y})" }
-                    sb.append("; frame=${f.name} $pivotLabel boxes=[$boxLabel] sockets=[$sockLabel]\n")
+                    val juiceLabel = f.juice?.let { j -> "sfx=${j.sfxPreset.name},hitStop=${j.hitStopMs}ms,shake=${j.shakePx}px,sparks=${j.sparkCount}" } ?: ""
+                    sb.append("; frame=${f.name} $pivotLabel boxes=[$boxLabel] sockets=[$sockLabel] juice=[$juiceLabel]\n")
                 }
             }
             sb.toString()
@@ -386,6 +399,14 @@ object SafBundleExporter {
                             put("h", f.rect.h)
                         })
                         put("duration", frameDurationsMs.getOrNull(idx) ?: 125)
+                        f.juice?.let { j ->
+                            put("juice", JSONObject().apply {
+                                put("sfx", j.sfxPreset.name)
+                                put("hitStopMs", j.hitStopMs)
+                                put("shakePx", j.shakePx)
+                                put("sparkCount", j.sparkCount)
+                            })
+                        }
                     }
                 )
             }
@@ -464,6 +485,14 @@ object SafBundleExporter {
                                 )
                             }
                             put("sockets", sArr)
+                        }
+                        f.juice?.let { j ->
+                            put("juice", JSONObject().apply {
+                                put("sfx", j.sfxPreset.name)
+                                put("hitStopMs", j.hitStopMs)
+                                put("shakePx", j.shakePx)
+                                put("sparkCount", j.sparkCount)
+                            })
                         }
                     }
                 )

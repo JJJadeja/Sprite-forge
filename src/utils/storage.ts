@@ -1,5 +1,6 @@
 import { Project, Frame, Layer, Voxel, GameEngine } from '../types/sprite';
 import { DEFAULT_PALETTE, PRESET_PALETTES } from './palettes';
+import { DepthSculptProfile, sculpt2DTo3DVoxels } from './voxelEngines';
 
 const STORAGE_KEY_CURRENT = 'spriteforge_current_project';
 const STORAGE_KEY_LIST = 'spriteforge_projects_index';
@@ -498,45 +499,17 @@ export function createNewProjectFromWizard(options: {
   };
 }
 
-// Convert 2D sprite composite directly into 3D extruded voxels
+// Convert 2D sprite composite into sculpted 3D extruded voxels
 export function extrude2DTo3DVoxels(
   frame: Frame,
   width: number,
   height: number,
-  depth: number = 2
+  depth: number = 4,
+  profile: DepthSculptProfile = 'hero-rounded',
+  symmetricZ: boolean = true,
+  gridSize: number = 24
 ): Voxel[] {
-  const voxels: Voxel[] = [];
-  const compositePixels = new Array(width * height).fill('');
-
-  for (const layer of frame.layers) {
-    if (!layer.visible) continue;
-    for (let i = 0; i < layer.pixels.length; i++) {
-      if (layer.pixels[i]) {
-        compositePixels[i] = layer.pixels[i];
-      }
-    }
-  }
-
-  const zStart = -Math.floor(depth / 2);
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const color = compositePixels[y * width + x];
-      if (color && color.trim() !== '') {
-        const vy = height - 1 - y;
-        for (let z = 0; z < depth; z++) {
-          voxels.push({
-            x,
-            y: vy,
-            z: zStart + z,
-            color
-          });
-        }
-      }
-    }
-  }
-
-  return voxels;
+  return sculpt2DTo3DVoxels(frame, width, height, depth, profile, symmetricZ, gridSize);
 }
 
 // Save project to LocalStorage

@@ -14,7 +14,8 @@ import {
   Paintbrush,
   Magnet,
   FolderArchive,
-  Github
+  Github,
+  Shapes
 } from 'lucide-react';
 import { Project, ToolSettings } from '../types/sprite';
 import { downloadAppSourceZip } from '../utils/appSourceDownload';
@@ -38,6 +39,7 @@ interface HeaderProps {
   isZenMode: boolean;
   onToggleZenMode: () => void;
   onOpenGridMenu: () => void;
+  onOpenIconGallery?: () => void;
   toolSettings: ToolSettings;
 }
 
@@ -60,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   isZenMode,
   onToggleZenMode,
   onOpenGridMenu,
+  onOpenIconGallery,
   toolSettings
 }) => {
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
@@ -271,6 +274,19 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Github className="w-4 h-4 text-white" />
                   <span>Connect & Push to GitHub</span>
+                </button>
+              )}
+
+              {onOpenIconGallery && (
+                <button
+                  onClick={() => {
+                    setShowOverflowMenu(false);
+                    onOpenIconGallery();
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-200 flex items-center gap-2.5 transition-colors"
+                >
+                  <Shapes className="w-4 h-4 text-amber-400" />
+                  <span>App Icon Concepts</span>
                 </button>
               )}
 

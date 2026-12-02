@@ -2,22 +2,25 @@ package com.spriteforge.studio.data.local
 
 import android.net.Uri
 import com.spriteforge.studio.domain.model.BuiltInPalettes
+import com.spriteforge.studio.domain.model.FrameBox
+import com.spriteforge.studio.domain.model.FrameJuiceEvent
 import com.spriteforge.studio.domain.model.VoxelBlock
 import com.spriteforge.studio.domain.model.VoxelMaterialProperties
 import com.spriteforge.studio.domain.model.VoxelTemplate
-import com.spriteforge.studio.domain.model.normalizedVoxelColor
+import com.spriteforge.studio.engine.model3d.DepthSculptProfile
+import com.spriteforge.studio.engine.model3d.PixelToVoxelSculptor
+import com.spriteforge.studio.engine.tilemap.Hd2dLightingEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.ceil
-import kotlin.math.max
 
 data class ExtrudedVoxelSeed(
     val revision: Long,
     val sourceName: String,
     val gridSize: Int,
     val voxels: List<VoxelBlock>,
-    val palette: List<Int>
+    val palette: List<Int>,
+    val profileLabel: String = DepthSculptProfile.HERO_ROUNDED.label
 )
 
 data class SculptBakeSeed(
@@ -41,12 +44,24 @@ data class Baked2DHandoffSeed(
     val palette: List<Int>
 )
 
+data class HudThemeSeed(
+    val revision: Long,
+    val panelSize: Int,
+    val panelPixels: IntArray,
+    val insetMargin: Int,
+    val glyphs: Map<Char, IntArray>,
+    val fontColorArgb: Int
+)
+
 data class PlayableHeroSeed(
     val revision: Long,
     val name: String,
     val width: Int,
     val height: Int,
     val framesPixels: List<IntArray>,
+    val normalFramesPixels: List<IntArray> = emptyList(),
+    val frameJuiceEvents: List<FrameJuiceEvent?> = emptyList(),
+    val frameBoxes: List<List<FrameBox>> = emptyList(),
     val directions: Int = 1,
     val frameDelayMs: Int = 140
 )
@@ -67,7 +82,7 @@ data class Open3DCommand(
 
 /**
  * In-memory offline state bridge synchronizing active 2D sprites, 3D voxel models,
- * Home Hub launch intents, and custom PBR color materials across Editor2D, ModelEditor3D, and Baker3D.
+ * HD-2D normal maps, Combat Juice/Chiptune SFX events, and Font/UI HUD skins across all studio screens.
  */
 object StudioBridge {
     private var extrudeSeq = 0L
@@ -76,6 +91,7 @@ object StudioBridge {
     private var open3DSeq = 0L
     private var handoff2DSeq = 0L
     private var heroSeq = 0L
+    private var hudSeq = 0L
 
     private val _extrudedSeed = MutableStateFlow<ExtrudedVoxelSeed?>(null)
     val extrudedSeed: StateFlow<ExtrudedVoxelSeed?> = _extrudedSeed.asStateFlow()
@@ -91,6 +107,9 @@ object StudioBridge {
 
     private val _playableHeroSeed = MutableStateFlow<PlayableHeroSeed?>(null)
     val playableHeroSeed: StateFlow<PlayableHeroSeed?> = _playableHeroSeed.asStateFlow()
+
+    private val _sharedHudTheme = MutableStateFlow<HudThemeSeed?>(null)
+    val sharedHudTheme: StateFlow<HudThemeSeed?> = _sharedHudTheme.asStateFlow()
 
     private val _open3DCommand = MutableStateFlow<Open3DCommand?>(null)
     val open3DCommand: StateFlow<Open3DCommand?> = _open3DCommand.asStateFlow()
@@ -132,41 +151,18 @@ object StudioBridge {
         height: Int,
         pixels: IntArray,
         palette: List<Int>,
-        extrudeDepth: Int = 2
+        extrudeDepth: Int = 6,
+        profile: DepthSculptProfile = DepthSculptProfile.HERO_ROUNDED,
+        symmetricZ: Boolean = true
     ) {
-        val maxDim = max(width, height).coerceAtLeast(1)
-        val step = if (maxDim > 24) ceil(maxDim / 24.0).toInt().coerceAtLeast(1) else 1
-        val sampledW = (width + step - 1) / step
-        val sampledH = (height + step - 1) / step
-        val gridSize = max(12, max(sampledW, sampledH))
-
-        val offsetX = (gridSize - sampledW) / 2
-        val offsetY = (gridSize - sampledH) / 2
-        val centerZ = (gridSize - extrudeDepth) / 2
-
-        val blocks = ArrayList<VoxelBlock>()
-        for (sy in 0 until sampledH) {
-            val srcY = (sy * step).coerceAtMost(height - 1)
-            for (sx in 0 until sampledW) {
-                val srcX = (sx * step).coerceAtMost(width - 1)
-                val argb = pixels[srcY * width + srcX]
-                val alpha = (argb ushr 24) and 0xFF
-                if (alpha < 16) continue
-                val normColor = argb.normalizedVoxelColor()
-                val vx = offsetX + sx
-                val vy = offsetY + (sampledH - 1 - sy)
-                for (dz in 0 until extrudeDepth) {
-                    blocks.add(
-                        VoxelBlock(
-                            x = vx,
-                            y = vy,
-                            z = centerZ + dz,
-                            colorArgb = normColor
-                        )
-                    )
-                }
-            }
-        }
+        val sculpted = PixelToVoxelSculptor.sculptFrom2D(
+            width = width,
+            height = height,
+            pixels = pixels,
+            profile = profile,
+            maxDepth = extrudeDepth,
+            symmetricZ = symmetricZ
+        )
 
         if (palette.isNotEmpty()) {
             _sharedPalette.value = palette
@@ -175,9 +171,10 @@ object StudioBridge {
         _extrudedSeed.value = ExtrudedVoxelSeed(
             revision = extrudeSeq,
             sourceName = sourceName,
-            gridSize = gridSize,
-            voxels = blocks,
-            palette = if (palette.isNotEmpty()) palette else _sharedPalette.value
+            gridSize = sculpted.gridSize,
+            voxels = sculpted.voxels,
+            palette = if (palette.isNotEmpty()) palette else _sharedPalette.value,
+            profileLabel = profile.label
         )
     }
 
@@ -211,6 +208,24 @@ object StudioBridge {
         if (palette.isNotEmpty()) {
             _sharedPalette.value = palette
         }
+    }
+
+    fun publishHudTheme(
+        panelSize: Int,
+        panelPixels: IntArray,
+        insetMargin: Int,
+        glyphs: Map<Char, IntArray>,
+        fontColorArgb: Int
+    ) {
+        hudSeq += 1L
+        _sharedHudTheme.value = HudThemeSeed(
+            revision = hudSeq,
+            panelSize = panelSize,
+            panelPixels = panelPixels.copyOf(),
+            insetMargin = insetMargin,
+            glyphs = glyphs.mapValues { it.value.copyOf() },
+            fontColorArgb = fontColorArgb
+        )
     }
 
     fun pushBakedSheetTo2D(
@@ -251,18 +266,32 @@ object StudioBridge {
         height: Int,
         framesPixels: List<IntArray>,
         directions: Int = 1,
-        frameDelayMs: Int = 140
+        frameDelayMs: Int = 140,
+        normalFramesPixels: List<IntArray> = emptyList(),
+        frameJuiceEvents: List<FrameJuiceEvent?> = emptyList(),
+        frameBoxes: List<List<FrameBox>> = emptyList()
     ) {
         if (framesPixels.isEmpty()) return
+        val safeW = width.coerceIn(8, 128)
+        val safeH = height.coerceIn(8, 128)
+        val normals = if (normalFramesPixels.size == framesPixels.size) {
+            normalFramesPixels
+        } else {
+            framesPixels.map { px -> Hd2dLightingEngine.generateNormalMapFromPixels(safeW, safeH, px) }
+        }
         heroSeq += 1L
         _playableHeroSeed.value = PlayableHeroSeed(
             revision = heroSeq,
             name = name.ifBlank { "Hero" },
-            width = width.coerceIn(8, 128),
-            height = height.coerceIn(8, 128),
+            width = safeW,
+            height = safeH,
             framesPixels = framesPixels,
+            normalFramesPixels = normals,
+            frameJuiceEvents = frameJuiceEvents,
+            frameBoxes = frameBoxes,
             directions = directions.coerceAtLeast(1),
             frameDelayMs = frameDelayMs.coerceIn(50, 400)
         )
     }
 }
+

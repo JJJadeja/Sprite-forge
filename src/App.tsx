@@ -22,6 +22,14 @@ import {
   getAllProjectsList,
   extrude2DTo3DVoxels 
 } from './utils/storage';
+import {
+  classifyVoxelLimbs,
+  ChiptuneSfxPreset,
+  DepthSculptProfile,
+  generateMotionRigPoses,
+  VoxelMotionPreset,
+  ZONE_DEBUG_COLORS
+} from './utils/voxelEngines';
 import { DEFAULT_PALETTE } from './utils/palettes';
 import { Header } from './components/Header';
 import { Toolbar } from './components/Toolbar';
@@ -39,6 +47,7 @@ import { GitHubPushModal } from './components/GitHubPushModal';
 import { GridMenuPopover } from './components/GridMenuPopover';
 import { VoxelStageSheet } from './components/VoxelStageSheet';
 import { MobileStudioDock } from './components/MobileStudioDock';
+import { IconShowcasePage } from './components/IconShowcasePage';
 import { blendPixelColors } from './utils/blendModes';
 import { 
   X,
@@ -55,8 +64,16 @@ import {
 import { useAutoBackup } from './hooks/useAutoBackup';
 
 export default function App() {
-  // Navigation View: Default to 'editor' so the editor canvas is immediately visible
-  const [currentView, setCurrentView] = useState<'editor' | 'dashboard'>('editor');
+  // Navigation View: Supports ?page=icons or #icons direct preview URL
+  const [currentView, setCurrentView] = useState<'editor' | 'dashboard' | 'icons'>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('page') === 'icons' || window.location.hash === '#icons') {
+        return 'icons';
+      }
+    }
+    return 'editor';
+  });
   const [dashboardTab, setDashboardTab] = useState<'gallery' | 'backups'>('gallery');
   const [isFrameView, setIsFrameView] = useState<boolean>(false);
 
@@ -167,6 +184,17 @@ export default function App() {
   const [githubSessionId, setGithubSessionId] = useState<string | null>(null);
   const [isGridMenuOpen, setIsGridMenuOpen] = useState<boolean>(false);
   const [is3DStageOpen, setIs3DStageOpen] = useState<boolean>(false);
+  const [activeMotionPreset, setActiveMotionPreset] = useState<VoxelMotionPreset | null>(null);
+  const [motionFrameIdx, setMotionFrameIdx] = useState<number>(0);
+  const [showLimbZones, setShowLimbZones] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!activeMotionPreset) return;
+    const id = window.setInterval(() => {
+      setMotionFrameIdx(prev => (prev + 1) % 4);
+    }, 180);
+    return () => window.clearInterval(id);
+  }, [activeMotionPreset]);
 
   // Toolbar visibility (Desktop collapsible rail)
   const [isToolbarHidden, setIsToolbarHidden] = useState<boolean>(false);
@@ -810,6 +838,12 @@ export default function App() {
     pushHistory({ ...project, frames });
   };
 
+  const handleUpdateFrameSfx = (index: number, sfx: ChiptuneSfxPreset) => {
+    const frames = [...project.frames];
+    frames[index] = { ...frames[index], sfx };
+    pushHistory({ ...project, frames });
+  };
+
   const handleUpdatePalette = useCallback((colors: string[]) => {
     setProject(prev => {
       const updated = { ...prev, palette: colors };
@@ -835,6 +869,7 @@ export default function App() {
 
   // 3D Voxel Updaters & Transforms
   const handleUpdateVoxels = (newVoxels: Voxel[]) => {
+    setActiveMotionPreset(null);
     pushHistory({
       ...project,
       voxels: newVoxels
@@ -865,10 +900,24 @@ export default function App() {
     handleUpdateVoxels([]);
   };
 
-  // Extrude 2D Sprite to 3D Voxel Model
-  const handleExtrude2D = () => {
-    const currentFrame = project.frames[project.currentFrameIndex] || project.frames[0];
-    const extruded = extrude2DTo3DVoxels(currentFrame, project.width, project.height, 3);
+  // Extrude 2D Sprite to 3D Voxel Model with Depth Sculptor profile
+  const handleExtrude2D = (
+    profile: DepthSculptProfile = 'hero-rounded',
+    depth: number = 4,
+    symmetricZ: boolean = true
+  ) => {
+    const curFrame = project.frames[project.currentFrameIndex] || project.frames[0];
+    const gSize = project.voxelGridSize || 24;
+    const extruded = extrude2DTo3DVoxels(
+      curFrame,
+      project.width,
+      project.height,
+      depth,
+      profile,
+      symmetricZ,
+      gSize
+    );
+    setActiveMotionPreset(null);
     pushHistory({
       ...project,
       voxels: extruded,
@@ -894,7 +943,16 @@ export default function App() {
       isFrameView={isFrameView}
       onToggleFrameView={() => setIsFrameView(!isFrameView)}
     >
-      {currentView === 'dashboard' ? (
+      {currentView === 'icons' ? (
+        <IconShowcasePage
+          onBack={() => {
+            if (typeof window !== 'undefined' && window.location.hash === '#icons') {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+            setCurrentView('editor');
+          }}
+        />
+      ) : currentView === 'dashboard' ? (
         /* Native Android Creation & Selection Dashboard */
         <Dashboard
           projects={projectsList}
@@ -904,6 +962,7 @@ export default function App() {
           onOpenGesturesGuide={() => setIsGesturesGuideOpen(true)}
           onOpenApkBundle={() => setIsApkModalOpen(true)}
           onOpenGitHubPush={() => setIsGitHubModalOpen(true)}
+          onOpenIconGallery={() => setCurrentView('icons')}
           isFrameView={isFrameView}
           onToggleFrameView={() => setIsFrameView(!isFrameView)}
           initialTab={dashboardTab}
@@ -951,6 +1010,7 @@ export default function App() {
                 if (mode === '3d') setIs3DStageOpen(true);
                 else setIsGridMenuOpen(true);
               }}
+              onOpenIconGallery={() => setCurrentView('icons')}
               toolSettings={toolSettings}
             />
           )}
@@ -1054,18 +1114,34 @@ export default function App() {
                   onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
                 />
               ) : (
-                <ModelEditor3D
-                  voxels={project.voxels}
-                  gridSize={project.voxelGridSize || 24}
-                  activeColor={activeColor}
-                  activeVoxelTool={activeVoxelTool}
-                  onSelectVoxelTool={setActiveVoxelTool}
-                  toolSettings={toolSettings}
-                  onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
-                  onUpdateVoxels={handleUpdateVoxels}
-                  onColorPick={setActiveColor}
-                  onExtrude2D={handleExtrude2D}
-                />
+                (() => {
+                  const baseVoxels = activeMotionPreset
+                    ? generateMotionRigPoses(project.voxels, project.voxelGridSize || 24, activeMotionPreset).frames[motionFrameIdx] || project.voxels
+                    : project.voxels;
+                  const displayedVoxels = showLimbZones
+                    ? (() => {
+                        const zoneMap = classifyVoxelLimbs(baseVoxels);
+                        return baseVoxels.map(v => ({
+                          ...v,
+                          color: ZONE_DEBUG_COLORS[zoneMap.get(v) || 'TORSO']
+                        }));
+                      })()
+                    : baseVoxels;
+                  return (
+                    <ModelEditor3D
+                      voxels={displayedVoxels}
+                      gridSize={project.voxelGridSize || 24}
+                      activeColor={activeColor}
+                      activeVoxelTool={activeVoxelTool}
+                      onSelectVoxelTool={setActiveVoxelTool}
+                      toolSettings={toolSettings}
+                      onUpdateToolSettings={updates => setToolSettings(prev => ({ ...prev, ...updates }))}
+                      onUpdateVoxels={handleUpdateVoxels}
+                      onColorPick={setActiveColor}
+                      onExtrude2D={() => handleExtrude2D()}
+                    />
+                  );
+                })()
               )}
 
               {/* Zen / Maximize Canvas Compact Floating Bar */}
@@ -1272,6 +1348,7 @@ export default function App() {
               onDuplicateFrame={handleDuplicateFrame}
               onDeleteFrame={handleDeleteFrame}
               onUpdateFrameDuration={handleUpdateFrameDuration}
+              onUpdateFrameSfx={handleUpdateFrameSfx}
             />
           )}
 
@@ -1378,6 +1455,7 @@ export default function App() {
                   onDuplicateFrame={handleDuplicateFrame}
                   onDeleteFrame={handleDeleteFrame}
                   onUpdateFrameDuration={handleUpdateFrameDuration}
+                  onUpdateFrameSfx={handleUpdateFrameSfx}
                 />
               </div>
             </div>
@@ -1406,6 +1484,10 @@ export default function App() {
         onMirrorModelX={handleMirror3DVoxelsX}
         onMirrorModelZ={handleMirror3DVoxelsZ}
         onClearVoxels={handleClear3DVoxels}
+        activeMotionPreset={activeMotionPreset}
+        onSelectMotionPreset={setActiveMotionPreset}
+        showLimbZones={showLimbZones}
+        onToggleLimbZones={() => setShowLimbZones(z => !z)}
       />
 
       {/* Export Modal */}

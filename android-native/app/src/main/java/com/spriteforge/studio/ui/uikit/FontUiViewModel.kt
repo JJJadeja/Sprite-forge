@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.spriteforge.studio.data.local.StudioBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,6 +90,18 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 panelRevision = 1
             )
         }
+        syncHudBridge()
+    }
+
+    private fun syncHudBridge() {
+        val st = _uiState.value
+        StudioBridge.publishHudTheme(
+            panelSize = st.panelSize,
+            panelPixels = st.panelPixels,
+            insetMargin = st.insetMargin,
+            glyphs = st.glyphs,
+            fontColorArgb = st.fontColorArgb
+        )
     }
 
     fun selectSubMode(mode: FontUiSubMode) {
@@ -110,6 +123,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFontColor(argb: Int) {
         _uiState.update { it.copy(fontColorArgb = argb, fontRevision = it.fontRevision + 1) }
+        syncHudBridge()
     }
 
     fun updatePreviewText(text: String) {
@@ -131,6 +145,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 fontRevision = it.fontRevision + 1
             )
         }
+        syncHudBridge()
     }
 
     fun shiftSelectedGlyph(dx: Int, dy: Int) {
@@ -152,6 +167,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 fontRevision = it.fontRevision + 1
             )
         }
+        syncHudBridge()
     }
 
     fun clearSelectedGlyph() {
@@ -162,6 +178,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 fontRevision = it.fontRevision + 1
             )
         }
+        syncHudBridge()
     }
 
     fun renderPreviewTextBitmap(): Bitmap {
@@ -308,6 +325,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setInsetMargin(margin: Int) {
         _uiState.update { it.copy(insetMargin = margin.coerceIn(2, 10)) }
+        syncHudBridge()
     }
 
     fun setPreviewDimensions(w: Int, h: Int) {
@@ -323,6 +341,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                 message = "Loaded '${preset.label}' 9-slice panel"
             )
         }
+        syncHudBridge()
     }
 
     fun paintPanelPixel(x: Int, y: Int) {
@@ -348,6 +367,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (changed) {
             _uiState.update { it.copy(panelPixels = copy, panelRevision = it.panelRevision + 1) }
+            syncHudBridge()
         }
     }
 

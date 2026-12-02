@@ -5,12 +5,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,17 +117,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
@@ -141,15 +150,22 @@ import com.spriteforge.studio.domain.model.CanvasTool
 import com.spriteforge.studio.domain.model.EngineExportFormat
 import com.spriteforge.studio.domain.model.EngineExportProfile
 import com.spriteforge.studio.domain.model.FrameBoxKind
+import com.spriteforge.studio.domain.model.FrameJuiceEvent
 import com.spriteforge.studio.domain.model.HueShiftRampGenerator
 import com.spriteforge.studio.domain.model.LayerBlendMode
 import com.spriteforge.studio.domain.model.PaletteTools
 import com.spriteforge.studio.domain.model.ShadeDirection
 import com.spriteforge.studio.domain.model.SpriteExportScale
 import com.spriteforge.studio.domain.model.SymmetryAxis
+import com.spriteforge.studio.engine.audio.ChiptuneSfxPreset
+import com.spriteforge.studio.engine.canvas2d.FactionColorGene
+import com.spriteforge.studio.engine.canvas2d.GearHeadPreset
+import com.spriteforge.studio.engine.canvas2d.GearWeaponPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
+import com.spriteforge.studio.engine.canvas2d.ShatterStyle
 import com.spriteforge.studio.engine.canvas2d.SmearDirection
+import com.spriteforge.studio.engine.model3d.DepthSculptProfile
 import com.spriteforge.studio.ui.components.HueSlidingBar
 import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
 import com.spriteforge.studio.ui.components.ToneSlidingBar
@@ -198,6 +214,12 @@ fun Editor2DScreen(
     var exportIncludeNormalMap by remember { mutableStateOf(true) }
     var exportIncludeSkinVariants by remember { mutableStateOf(false) }
     var exportGifTagId by remember { mutableStateOf<String?>(null) }
+    var showDepthSculptDialog by remember { mutableStateOf(false) }
+    var sculptProfile by remember { mutableStateOf(DepthSculptProfile.HERO_ROUNDED) }
+    var sculptDepth by remember { mutableIntStateOf(6) }
+    var sculptSymmetricZ by remember { mutableStateOf(true) }
+    var showFingerPuppetDialog by remember { mutableStateOf(false) }
+    var puppetAppendMode by remember { mutableStateOf(true) }
 
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -312,12 +334,20 @@ fun Editor2DScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Extrude Frame to 3D") },
+                                    text = { Text("Extrude Frame to 3D (Depth Sculptor)") },
                                     leadingIcon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        if (vm.extrudeActiveFrameTo3D()) {
-                                            onSwitchMode(StudioRoutes.MODEL_3D)
+                                        showDepthSculptDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Test Sprite in HD-2D Level") },
+                                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (vm.sendSpriteToTestStage()) {
+                                            onSwitchMode(StudioRoutes.TILEMAP)
                                         }
                                     }
                                 )
@@ -1126,10 +1156,17 @@ fun Editor2DScreen(
         }
     ) { innerPadding ->
         val activeFrame = state.project.frames.getOrNull(state.activeFrameIndex)
+        val shakeX = if (state.playbackShakePx > 0) {
+            if ((state.activeFrameIndex and 1) == 0) state.playbackShakePx else -state.playbackShakePx
+        } else 0
+        val shakeY = if (state.playbackShakePx > 0) {
+            ((state.activeFrameIndex % 3) - 1) * (state.playbackShakePx / 2 + 1)
+        } else 0
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .offset(x = shakeX.dp, y = shakeY.dp)
         ) {
             PixelEditorCanvas(
                 compositeBitmap = state.compositeBitmap,
@@ -2989,6 +3026,87 @@ fun Editor2DScreen(
                         }
                     }
                 }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                val curJuice = curFrame?.juice ?: FrameJuiceEvent()
+                Text(
+                    text = "Combat Juice & 8-Bit Chiptune SFX (F${state.activeFrameIndex + 1})",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFFACC15)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ChiptuneSfxPreset.entries.forEach { sfx ->
+                        FilterChip(
+                            selected = curJuice.sfxPreset == sfx,
+                            onClick = {
+                                vm.updateActiveFrameJuice(curJuice.copy(sfxPreset = sfx))
+                                vm.testChiptuneSfx(sfx)
+                            },
+                            label = { Text(sfx.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { vm.testChiptuneSfx(curJuice.sfxPreset) },
+                        enabled = curJuice.sfxPreset != ChiptuneSfxPreset.NONE,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text(" Test SFX", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { vm.updateActiveFrameJuice(null) },
+                        enabled = curFrame?.juice != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Clear Juice", fontSize = 11.sp, color = Color(0xFFFCA5A5))
+                    }
+                }
+
+                Text("Hit-Stop Pause (${curJuice.hitStopMs}ms) & Camera Shake (${curJuice.shakePx}px)", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(0, 40, 80, 120).forEach { ms ->
+                        FilterChip(
+                            selected = curJuice.hitStopMs == ms,
+                            onClick = { vm.updateActiveFrameJuice(curJuice.copy(hitStopMs = ms)) },
+                            label = { Text("${ms}ms", fontSize = 10.sp) }
+                        )
+                    }
+                    listOf(0, 2, 4, 6).forEach { px ->
+                        FilterChip(
+                            selected = curJuice.shakePx == px,
+                            onClick = { vm.updateActiveFrameJuice(curJuice.copy(shakePx = px)) },
+                            label = { Text("Shake ${px}px", fontSize = 10.sp) }
+                        )
+                    }
+                }
+
+                Text("Impact Particle Sparks (${curJuice.sparkCount} bursts)", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(0, 6, 12, 20).forEach { cnt ->
+                        FilterChip(
+                            selected = curJuice.sparkCount == cnt,
+                            onClick = { vm.updateActiveFrameJuice(curJuice.copy(sparkCount = cnt)) },
+                            label = { Text(if (cnt == 0) "No Sparks" else "${cnt} Sparks", fontSize = 10.sp) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -3182,6 +3300,105 @@ fun Editor2DScreen(
                         ) {
                             Text(dir.label, fontSize = 11.sp)
                         }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Finger-Path Puppet Choreographer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                Button(
+                    onClick = {
+                        puppetAppendMode = appendGenerated
+                        showProceduralGenSheet = false
+                        showFingerPuppetDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Draw Motion Path with Finger → Auto Keyframes", fontSize = 11.sp)
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("Destructible Shatter & Break Physics Lab", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFCA5A5))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ShatterStyle.entries.forEach { style ->
+                        OutlinedButton(
+                            onClick = {
+                                vm.generateShatterAnimation(style, appendFrames = appendGenerated)
+                                showProceduralGenSheet = false
+                            }
+                        ) {
+                            Text(style.label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                var selGene by remember { mutableStateOf(FactionColorGene.ROYAL_GOLD) }
+                var selHead by remember { mutableStateOf(GearHeadPreset.CROWN) }
+                var selWeapon by remember { mutableStateOf(GearWeaponPreset.SWORD) }
+                Text("Swap-Gear Genetics Forge (Socket-Aligned)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFACC15))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FactionColorGene.entries.forEach { gene ->
+                        FilterChip(
+                            selected = selGene == gene,
+                            onClick = { selGene = gene },
+                            label = { Text(gene.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    GearHeadPreset.entries.forEach { h ->
+                        FilterChip(
+                            selected = selHead == h,
+                            onClick = { selHead = h },
+                            label = { Text(h.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    GearWeaponPreset.entries.forEach { w ->
+                        FilterChip(
+                            selected = selWeapon == w,
+                            onClick = { selWeapon = w },
+                            label = { Text(w.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            vm.applySwapGearVariant(selGene, selHead, selWeapon, appendFrames = appendGenerated)
+                            showProceduralGenSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Spawn Variant", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = {
+                            vm.generateSwapGearSquad(appendFrames = appendGenerated)
+                            showProceduralGenSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("1-Tap 5 Squad", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -3501,6 +3718,217 @@ fun Editor2DScreen(
             },
             confirmButton = {
                 Button(onClick = { symSettingsOpen = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showDepthSculptDialog) {
+        AlertDialog(
+            onDismissRequest = { showDepthSculptDialog = false },
+            title = { Text("Pixel-to-Voxel Depth Sculptor", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Inflates 2D pixel silhouettes into volumetric 3D voxels using Chamfer distance fields + highlight relief.",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Text("Sculpt Profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DepthSculptProfile.entries.forEach { prof ->
+                            FilterChip(
+                                selected = sculptProfile == prof,
+                                onClick = { sculptProfile = prof },
+                                label = { Text(prof.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = sculptProfile.summary,
+                        fontSize = 10.sp,
+                        color = Color(0xFF38BDF8)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Peak Extrusion Depth", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                        Text("${sculptDepth} vox", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF38BDF8))
+                    }
+                    Slider(
+                        value = sculptDepth.toFloat(),
+                        onValueChange = { sculptDepth = it.roundToInt().coerceIn(2, 10) },
+                        valueRange = 2f..10f,
+                        steps = 7
+                    )
+                    FilterChip(
+                        selected = sculptSymmetricZ,
+                        onClick = { sculptSymmetricZ = !sculptSymmetricZ },
+                        label = { Text(if (sculptSymmetricZ) "Mirror Front & Back (Symmetric Z)" else "Flat Back Side", fontSize = 11.sp) }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDepthSculptDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDepthSculptDialog = false
+                        if (vm.extrudeActiveFrameTo3D(profile = sculptProfile, maxDepth = sculptDepth, symmetricZ = sculptSymmetricZ)) {
+                            onSwitchMode(StudioRoutes.MODEL_3D)
+                        }
+                    }
+                ) {
+                    Text("Sculpt to 3D")
+                }
+            }
+        )
+    }
+
+    if (showFingerPuppetDialog) {
+        val pathPoints = remember { mutableStateListOf<Pair<Float, Float>>() }
+        var puppetFrames by remember { mutableIntStateOf(6) }
+        var puppetSquash by remember { mutableStateOf(true) }
+        var puppetSmear by remember { mutableStateOf(true) }
+        var puppetSfx by remember { mutableStateOf(true) }
+        val previewBmp = remember(state.canvasBitmap) { state.canvasBitmap?.asImageBitmap() }
+
+        AlertDialog(
+            onDismissRequest = { showFingerPuppetDialog = false },
+            title = { Text("Finger-Path Puppet Studio", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Drag one smooth motion path (jump arc, dash curve, or hover wave) across the pad:",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF070C18))
+                            .border(1.5.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    ) {
+                        previewBmp?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "Sprite guide",
+                                filterQuality = FilterQuality.None,
+                                contentScale = ContentScale.Fit,
+                                alpha = 0.45f,
+                                modifier = Modifier.size(92.dp)
+                            )
+                        }
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    detectDragGestures(
+                                        onDragStart = { off ->
+                                            pathPoints.clear()
+                                            pathPoints += (off.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) to
+                                                (off.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        }
+                                    ) { change, _ ->
+                                        change.consume()
+                                        val nx = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val ny = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val last = pathPoints.lastOrNull()
+                                        if (last == null || kotlin.math.hypot(nx - last.first, ny - last.second) > 0.015f) {
+                                            pathPoints += nx to ny
+                                        }
+                                    }
+                                }
+                        ) {
+                            drawLine(Color(0x2894A3B8), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1f)
+                            drawLine(Color(0x2894A3B8), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1f)
+                            if (pathPoints.size >= 2) {
+                                val strokePath = Path().apply {
+                                    moveTo(pathPoints.first().first * size.width, pathPoints.first().second * size.height)
+                                    for (i in 1 until pathPoints.size) {
+                                        lineTo(pathPoints[i].first * size.width, pathPoints[i].second * size.height)
+                                    }
+                                }
+                                drawPath(
+                                    path = strokePath,
+                                    color = Color(0xFF38BDF8),
+                                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                                drawCircle(
+                                    color = Color(0xFF34D399),
+                                    radius = 5.dp.toPx(),
+                                    center = Offset(pathPoints.first().first * size.width, pathPoints.first().second * size.height)
+                                )
+                                drawCircle(
+                                    color = Color(0xFFFACC15),
+                                    radius = 5.dp.toPx(),
+                                    center = Offset(pathPoints.last().first * size.width, pathPoints.last().second * size.height)
+                                )
+                            }
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(4, 6, 8).forEach { cnt ->
+                            FilterChip(
+                                selected = puppetFrames == cnt,
+                                onClick = { puppetFrames = cnt },
+                                label = { Text("${cnt}f", fontSize = 10.sp) }
+                            )
+                        }
+                        FilterChip(
+                            selected = puppetSquash,
+                            onClick = { puppetSquash = !puppetSquash },
+                            label = { Text("Squash", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = puppetSmear,
+                            onClick = { puppetSmear = !puppetSmear },
+                            label = { Text("Smear", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = puppetSfx,
+                            onClick = { puppetSfx = !puppetSfx },
+                            label = { Text("Auto SFX", fontSize = 10.sp) }
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pathPoints.clear() }) { Text("Clear Path") }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pathPoints.size >= 2,
+                    onClick = {
+                        vm.choreographFingerPath(
+                            rawPathNormalized = pathPoints.toList(),
+                            frameCount = puppetFrames,
+                            squashStretch = puppetSquash,
+                            addSmearTrail = puppetSmear,
+                            autoAttachSfx = puppetSfx,
+                            appendFrames = puppetAppendMode
+                        )
+                        showFingerPuppetDialog = false
+                    }
+                ) {
+                    Text("Choreograph")
+                }
             }
         )
     }

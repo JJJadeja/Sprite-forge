@@ -541,6 +541,15 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
+                val heroNormalPixels = withContext(Dispatchers.Default) {
+                    frames.map { f ->
+                        val nBmp = PixelArtProcessor.generatePixelNormalMap(f.bitmap)
+                        IntArray(nBmp.width * nBmp.height).also { arr ->
+                            nBmp.getPixels(arr, 0, nBmp.width, 0, 0, nBmp.width, nBmp.height)
+                            nBmp.recycle()
+                        }
+                    }
+                }
                 frames.forEach { it.bitmap.recycle() }
                 val normalSheet = withContext(Dispatchers.Default) {
                     PixelArtProcessor.generatePixelNormalMap(packed.first)
@@ -562,6 +571,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                         width = st.config.pixelSize,
                         height = st.config.pixelSize,
                         framesPixels = heroFramesPixels,
+                        normalFramesPixels = heroNormalPixels,
                         directions = st.config.directions,
                         frameDelayMs = st.poseDurationsMs.firstOrNull() ?: 160
                     )
