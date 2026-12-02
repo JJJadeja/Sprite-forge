@@ -54,7 +54,7 @@ object SwapGearGeneticsEngine {
         bmp.getPixels(base, 0, width, 0, 0, width, height)
         bmp.recycle()
 
-        val bounds = PixelRasterizer.findContentBounds(base, width, height)
+        val bounds = PixelRasterizer.findContentBounds(listOf(sourceFrame), width, height)
         val mutated = if (gene.hueShiftDeg != 0f) {
             shiftNonSkinHue(base, gene.hueShiftDeg)
         } else {
@@ -65,7 +65,7 @@ object SwapGearGeneticsEngine {
         val headSocket = sourceFrame.sockets.firstOrNull {
             it.name.contains("head", ignoreCase = true) || it.name.contains("hat", ignoreCase = true)
         }
-        val hx = headSocket?.x ?: (bounds?.let { it.x + it.w / 2 } ?: (width / 2))
+        val hx = headSocket?.x ?: (bounds?.let { it.x + it.width / 2 } ?: (width / 2))
         val hy = headSocket?.y ?: (bounds?.y ?: (height / 4))
 
         val weaponSocket = sourceFrame.sockets.firstOrNull {
@@ -73,8 +73,8 @@ object SwapGearGeneticsEngine {
                 it.name.contains("hand", ignoreCase = true) ||
                 it.name.contains("sword", ignoreCase = true)
         }
-        val wx = weaponSocket?.x ?: (bounds?.let { (it.x + it.w).coerceAtMost(width - 2) } ?: (width * 3 / 4))
-        val wy = weaponSocket?.y ?: (bounds?.let { it.y + (it.h * 0.55f).roundToInt() } ?: (height / 2))
+        val wx = weaponSocket?.x ?: (bounds?.let { (it.x + it.width).coerceAtMost(width - 2) } ?: (width * 3 / 4))
+        val wy = weaponSocket?.y ?: (bounds?.let { it.y + (it.height * 0.55f).roundToInt() } ?: (height / 2))
 
         fun putPx(px: Int, py: Int, color: Int) {
             if (px in 0 until width && py in 0 until height) {

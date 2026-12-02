@@ -46,10 +46,10 @@ object DestructibleShatterEngine {
         bmp.getPixels(base, 0, width, 0, 0, width, height)
         bmp.recycle()
 
-        val bounds = PixelRasterizer.findContentBounds(base, width, height)
-        val cx = if (bounds != null) bounds.x + bounds.w / 2f else width / 2f
-        val cy = if (bounds != null) bounds.y + bounds.h / 2f else height / 2f
-        val floorY = (bounds?.let { it.y + it.h } ?: (height - 1)).coerceIn(2, height - 1).toFloat()
+        val bounds = PixelRasterizer.findContentBounds(listOf(sourceFrame), width, height)
+        val cx = if (bounds != null) bounds.x + bounds.width / 2f else width / 2f
+        val cy = if (bounds != null) bounds.y + bounds.height / 2f else height / 2f
+        val floorY = (bounds?.let { it.y + it.height } ?: (height - 1)).coerceIn(2, height - 1).toFloat()
 
         // Group sprite pixels into 2x2 micro-chunks for crisp pixel physics
         val chunks = ArrayList<Chunk>()

@@ -3796,7 +3796,7 @@ fun Editor2DScreen(
         var puppetSquash by remember { mutableStateOf(true) }
         var puppetSmear by remember { mutableStateOf(true) }
         var puppetSfx by remember { mutableStateOf(true) }
-        val previewBmp = remember(state.canvasBitmap) { state.canvasBitmap?.asImageBitmap() }
+        val previewBmp = remember(state.compositeBitmap, state.revisionTick) { state.compositeBitmap.asImageBitmap() }
 
         AlertDialog(
             onDismissRequest = { showFingerPuppetDialog = false },
@@ -3822,16 +3822,14 @@ fun Editor2DScreen(
                             .background(Color(0xFF070C18))
                             .border(1.5.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                     ) {
-                        previewBmp?.let { bmp ->
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = "Sprite guide",
-                                filterQuality = FilterQuality.None,
-                                contentScale = ContentScale.Fit,
-                                alpha = 0.45f,
-                                modifier = Modifier.size(92.dp)
-                            )
-                        }
+                        Image(
+                            bitmap = previewBmp,
+                            contentDescription = "Sprite guide",
+                            filterQuality = FilterQuality.None,
+                            contentScale = ContentScale.Fit,
+                            alpha = 0.45f,
+                            modifier = Modifier.size(92.dp)
+                        )
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
