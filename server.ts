@@ -48,6 +48,7 @@ interface PushJobResult {
   fullName: string;
   filesCount: number;
   uploadedCount: number;
+  removedCount?: number;
 }
 
 interface PushJobEntry {
@@ -745,6 +746,7 @@ async function startServer(): Promise<void> {
       isPrivate?: unknown;
       commitMessage?: unknown;
       includeWorkflows?: unknown;
+      cleanSync?: unknown;
     };
 
     const repoName = FIXED_GITHUB_REPO;
@@ -753,6 +755,7 @@ async function startServer(): Promise<void> {
       typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
     const isPrivate = Boolean(body.isPrivate);
     const includeWorkflows = body.includeWorkflows !== false;
+    const cleanSync = body.cleanSync !== false;
     const rawMsg = typeof body.commitMessage === 'string' ? body.commitMessage.trim() : '';
     const commitMessage = rawMsg.slice(0, 200) || 'Push ShilpyPix Studio app source';
 
@@ -973,8 +976,20 @@ async function startServer(): Promise<void> {
         const filesToPush = workspaceFiles.filter(
           file => existingShas.get(file.path) !== file.gitBlobSha
         );
+        const workspacePathSet = new Set(workspaceFiles.map(file => file.path));
+        const deletedStalePaths = Array.from(existingShas.keys()).filter(existingPath => {
+          if (workspacePathSet.has(existingPath)) return false;
+          if (!includeWorkflows && existingPath.startsWith('.github/workflows/')) {
+            return false;
+          }
+          if (cleanSync) {
+            return true;
+          }
+          // When cleanSync is disabled, still remove stale extra workflow files so CI never conflicts
+          return includeWorkflows && existingPath.startsWith('.github/workflows/');
+        });
 
-        if (filesToPush.length === 0) {
+        if (filesToPush.length === 0 && deletedStalePaths.length === 0) {
           updateJob({
             status: 'completed',
             message: 'Repository is already up to date.',
@@ -987,6 +1002,7 @@ async function startServer(): Promise<void> {
               fullName: `${targetOwner}/${repoName}`,
               filesCount: workspaceFiles.length,
               uploadedCount: 0,
+              removedCount: 0,
             },
           });
           return;
@@ -997,10 +1013,19 @@ async function startServer(): Promise<void> {
         const textFiles = filesToPush.filter(file => file.textContent !== null);
 
         type TreeInputEntry =
-          | { path: string; mode: '100644'; type: 'blob'; sha: string }
+          | { path: string; mode: '100644'; type: 'blob'; sha: string | null }
           | { path: string; mode: '100644'; type: 'blob'; content: string };
 
         const treeEntries: TreeInputEntry[] = [];
+
+        for (const deletedPath of deletedStalePaths) {
+          treeEntries.push({
+            path: deletedPath,
+            mode: '100644',
+            type: 'blob',
+            sha: null,
+          });
+        }
 
         if (binaryFiles.length > 0) {
           updateJob({
@@ -1063,11 +1088,13 @@ async function startServer(): Promise<void> {
 
         for (let i = 0; i < chunks.length; i++) {
           const pct = 50 + Math.round(((i + 1) / chunks.length) * 32);
+          const cleanNote =
+            deletedStalePaths.length > 0 ? `, removing ${deletedStalePaths.length} extra files` : '';
           updateJob({
             message:
               chunks.length === 1
-                ? `Syncing ${filesToPush.length} files to GitHub tree...`
-                : `Syncing file batch ${i + 1} of ${chunks.length} (${filesToPush.length} files)...`,
+                ? `Syncing ${filesToPush.length} files${cleanNote}...`
+                : `Syncing batch ${i + 1} of ${chunks.length} (${filesToPush.length} files${cleanNote})...`,
             progress: pct,
           });
 
@@ -1174,7 +1201,10 @@ async function startServer(): Promise<void> {
 
         updateJob({
           status: 'completed',
-          message: `Pushed ${filesToPush.length} files to ${targetOwner}/${repoName}`,
+          message:
+            deletedStalePaths.length > 0
+              ? `Pushed ${filesToPush.length} files & removed ${deletedStalePaths.length} extra files in ${targetOwner}/${repoName}`
+              : `Pushed ${filesToPush.length} files to ${targetOwner}/${repoName}`,
           progress: 100,
           result: {
             ok: true,
@@ -1185,6 +1215,7 @@ async function startServer(): Promise<void> {
             fullName: `${targetOwner}/${repoName}`,
             filesCount: workspaceFiles.length,
             uploadedCount: filesToPush.length,
+            removedCount: deletedStalePaths.length,
           },
         });
       } catch (err) {

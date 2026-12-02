@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +45,8 @@ import com.spriteforge.studio.domain.model.VoxelMaterialPreset
 import com.spriteforge.studio.domain.model.VoxelMaterialPresets
 import com.spriteforge.studio.domain.model.VoxelMaterialProperties
 import com.spriteforge.studio.domain.model.toHexRgbString
+import com.spriteforge.studio.ui.components.HueSlidingBar
+import com.spriteforge.studio.ui.components.ToneSlidingBar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -58,6 +62,7 @@ fun MaterialSettingsPanel(
     properties: VoxelMaterialProperties,
     colorEntries: List<VoxelColorEntry>,
     onSelectColor: (Int) -> Unit,
+    onPickBrushColor: (Int) -> Unit = onSelectColor,
     onMetallicChange: (Float) -> Unit,
     onRoughnessChange: (Float) -> Unit,
     onEmissiveChange: (Float) -> Unit = {},
@@ -80,8 +85,8 @@ fun MaterialSettingsPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(18.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -120,13 +125,12 @@ fun MaterialSettingsPanel(
                 }
             }
 
-            // Voxel color swatch selector (wrapping grid, zero clipping)
-            FlowRow(
+            // Horizontal Sliding Swatch Bar + Smooth Hue/Tone Sliding Bars
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                colorEntries.forEach { entry ->
+                items(colorEntries, key = { it.colorArgb }) { entry ->
                     val isSelected = entry.colorArgb == selectedColorArgb
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -135,7 +139,7 @@ fun MaterialSettingsPanel(
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isSelected) Color(0xFF1E293B) else Color.Transparent)
                             .clickable { onSelectColor(entry.colorArgb) }
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .padding(horizontal = 5.dp, vertical = 4.dp)
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
                             Box(
@@ -170,6 +174,17 @@ fun MaterialSettingsPanel(
                     }
                 }
             }
+
+            HueSlidingBar(
+                colorArgb = selectedColorArgb,
+                onColorChange = onPickBrushColor,
+                barHeight = 16.dp
+            )
+            ToneSlidingBar(
+                colorArgb = selectedColorArgb,
+                onColorChange = onPickBrushColor,
+                barHeight = 14.dp
+            )
 
             HorizontalDivider(color = Color(0xFF1E293B))
 

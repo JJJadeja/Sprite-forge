@@ -1,4 +1,4 @@
-name: Build Pure Native Android APK (Kotlin + Jetpack Compose)
+name: Build ShilpyPix Native Android APK
 
 on:
   push:
@@ -56,15 +56,31 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Pure Native Debug APK
+      - name: Cache Consistent CI Signing Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: shilpypix-debug-keystore-v1
+
+      - name: Ensure Signing Keystore Exists
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -noprompt -v -keystore ~/.android/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Minified Native APK
         working-directory: android-native
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleRelease --no-daemon
 
       - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v6
         with:
           name: ShilpyPix-Native-Kotlin-APK
-          path: android-native/app/build/outputs/apk/debug/app-debug.apk
+          path: android-native/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Create GitHub Release with Native APK Download
@@ -76,8 +92,8 @@ jobs:
           body: |
             ### ShilpyPix Pure Native Android (Kotlin + Jetpack Compose)
             - 100% Offline, zero WebView / zero Capacitor wrapper.
-            - Built directly from `android-native/` using Filament 3D Baker, 2D Pixel Canvas, and Jetpack Compose Material 3.
-            - Download `app-debug.apk` below to install on your Android device.
-          files: android-native/app/build/outputs/apk/debug/app-debug.apk
+            - Minified with R8 for fast installation on Android 7 through Android 16.
+            - Download `app-release.apk` below to install on your Android device.
+          files: android-native/app/build/outputs/apk/release/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

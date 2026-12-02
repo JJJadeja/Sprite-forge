@@ -30,6 +30,7 @@ interface PushResult {
   fullName: string;
   filesCount: number;
   uploadedCount?: number;
+  removedCount?: number;
 }
 
 interface PushJobResponse {
@@ -84,6 +85,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
   const [fixedRepoName, setFixedRepoName] = useState('Sprite-forge');
   const [branch, setBranch] = useState('main');
   const [includeWorkflows, setIncludeWorkflows] = useState(true);
+  const [cleanSync, setCleanSync] = useState(true);
   const [commitMessage, setCommitMessage] = useState('Push ShilpyPix Studio app source');
 
   const [isPushing, setIsPushing] = useState(false);
@@ -260,6 +262,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
           owner: user?.login || '',
           branch: branch.trim() || 'main',
           includeWorkflows: useWorkflows,
+          cleanSync,
           commitMessage: commitMessage.trim() || 'Push ShilpyPix Studio app source',
         }),
       });
@@ -605,6 +608,9 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                     <Check className="w-4 h-4" />
                     <span>
                       Pushed {pushResult.filesCount} files to {pushResult.fullName} ({pushResult.branch})
+                      {typeof pushResult.removedCount === 'number' && pushResult.removedCount > 0
+                        ? ` · Removed ${pushResult.removedCount} extra files`
+                        : ''}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -689,6 +695,24 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
                       Current token lacks <span className="font-mono">workflow</span> scope. Reconnect GitHub or uncheck to push source only.
                     </div>
                   )}
+                </div>
+              </label>
+
+              {/* Clean Sync option (removes leftover files from other projects) */}
+              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-950 border border-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cleanSync}
+                  onChange={e => setCleanSync(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-200">
+                    Clean Sync (Unmix Repository)
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                    Removes leftover files on GitHub that do not belong to ShilpyPix so only this project remains.
+                  </div>
                 </div>
               </label>
 

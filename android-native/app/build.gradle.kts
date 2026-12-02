@@ -20,6 +20,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+        multiDexEnabled = true
     }
 
     signingConfigs {
@@ -58,7 +59,7 @@ android {
     }
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
     }
     androidResources {

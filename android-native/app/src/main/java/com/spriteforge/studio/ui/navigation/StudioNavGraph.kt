@@ -1,8 +1,23 @@
 package com.spriteforge.studio.ui.navigation
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.spriteforge.studio.ui.baker3d.Baker3DScreen
 import com.spriteforge.studio.ui.editor2d.Editor2DScreen
@@ -23,6 +38,14 @@ object StudioRoutes {
 @Composable
 fun StudioNavGraph() {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !showExitConfirmDialog && (currentRoute == null || currentRoute == StudioRoutes.HOME)) {
+        showExitConfirmDialog = true
+    }
 
     val switchMode: (String) -> Unit = { route ->
         if (navController.currentDestination?.route != route) {
@@ -58,5 +81,39 @@ fun StudioNavGraph() {
         composable(StudioRoutes.UI_KIT) {
             FontUiScreen(onSwitchMode = switchMode)
         }
+    }
+
+    if (showExitConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirmDialog = false },
+            title = {
+                Text(
+                    text = "Exit ShilpyPix Studio?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("Your 2D sprites, 3D models, and tilemaps remain saved on this device. Do you want to close the app?")
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirmDialog = false }) {
+                    Text("Stay")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showExitConfirmDialog = false
+                        (context as? Activity)?.finish()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFEF4444),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Exit App")
+                }
+            }
+        )
     }
 }

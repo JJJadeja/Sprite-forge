@@ -6,9 +6,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,7 +48,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterNone
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.FolderOpen
@@ -92,8 +96,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -103,10 +110,15 @@ import com.spriteforge.studio.data.local.StudioPreferencesStore
 import com.spriteforge.studio.domain.model.CameraPreset
 import com.spriteforge.studio.domain.model.HueShiftRampGenerator
 import com.spriteforge.studio.domain.model.VoxelBlock
+import com.spriteforge.studio.domain.model.VoxelMaterialPresets
 import com.spriteforge.studio.domain.model.VoxelMaterialProperties
 import com.spriteforge.studio.domain.model.VoxelStampPreset
 import com.spriteforge.studio.domain.model.VoxelTemplates
 import com.spriteforge.studio.domain.model.materialFor
+import com.spriteforge.studio.domain.model.toHexRgbString
+import com.spriteforge.studio.ui.components.HueSlidingBar
+import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
+import com.spriteforge.studio.ui.components.ToneSlidingBar
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
@@ -116,9 +128,10 @@ import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ModelEditor3DScreen(
     onSwitchMode: (String) -> Unit,
@@ -128,9 +141,13 @@ fun ModelEditor3DScreen(
     val prefs by StudioPreferencesStore.preferences.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val hitCache = remember { ViewportHitCache() }
+    val haptic = LocalHapticFeedback.current
     var showLibrarySheet by remember { mutableStateOf(false) }
     var showRenamePoseDialog by remember { mutableStateOf(false) }
     var rigsExpanded by remember { mutableStateOf(false) }
+    var bottomToolsExpanded by remember { mutableStateOf(false) }
+    var spectrumColorBarMode by remember { mutableStateOf(true) }
+    var toolSettingsTarget by remember { mutableStateOf<VoxelToolMode?>(null) }
 
     val glbExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("model/gltf-binary")
@@ -221,14 +238,14 @@ fun ModelEditor3DScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Generous Pinned Interactive 3D Viewport (~53% height)
+            // Expandable 3D Viewport (~80%+ height when bottom panel is collapsed via arrow)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.53f)
+                    .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (state.depthPreview) Color(0xFF04060B) else Color(0xFF090D16))
                     .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
@@ -310,19 +327,16 @@ fun ModelEditor3DScreen(
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xCC0F172A))
                             .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
-                            .clickable(onClick = vm::cycleToolMode)
+                            .combinedClickable(
+                                onClick = vm::cycleToolMode,
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    toolSettingsTarget = state.activeTool
+                                }
+                            )
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
-                        val toolIcon = when (state.activeTool) {
-                            VoxelToolMode.ORBIT -> Icons.Default._3dRotation
-                            VoxelToolMode.ADD -> Icons.Default.AddBox
-                            VoxelToolMode.BOX -> Icons.Default.ViewInAr
-                            VoxelToolMode.FILL -> Icons.Default.FormatColorFill
-                            VoxelToolMode.PAINT -> Icons.Default.Brush
-                            VoxelToolMode.ERASE -> Icons.Default.LayersClear
-                            VoxelToolMode.PICK -> Icons.Default.Colorize
-                            VoxelToolMode.STAMP -> Icons.Default.Category
-                        }
+                        val toolIcon = voxelToolIcon(state.activeTool)
                         Icon(toolIcon, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(14.dp))
                         Text(" ${state.activeTool.label}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
@@ -422,9 +436,9 @@ fun ModelEditor3DScreen(
                 Text(
                     text = slicePrefix + when {
                         state.depthPreview -> "Depth Heatmap · Near→Far"
-                        state.activeTool == VoxelToolMode.ORBIT -> "Drag to orbit · Pinch to zoom · Tap voxel to inspect"
-                        state.activeTool == VoxelToolMode.STAMP -> "Tap floor or face to stamp ${state.activeStampPreset.label}"
-                        else -> "Tap voxel (${state.activeTool.label}) · Drag to orbit"
+                        state.activeTool == VoxelToolMode.ORBIT -> "Drag orbit · Pinch zoom · Hold tool for settings"
+                        state.activeTool == VoxelToolMode.STAMP -> "Tap stamp ${state.activeStampPreset.label} · Hold tool for options"
+                        else -> "Tap (${state.activeTool.label}) · Drag orbit · Hold tool for settings"
                     },
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
@@ -434,6 +448,185 @@ fun ModelEditor3DScreen(
                         .padding(10.dp)
                 )
             }
+
+            // Always-Visible Compact Quick Sculpt Dock:
+            // [Arrow Open/Hide] + [Quick Tools (Tap=Select, Hold=Settings)] + [Color Sliding Bar]
+            Surface(
+                color = Color(0xFF0F172A),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val orderedQuickTools = remember(prefs.leftHandedLayout) {
+                        if (prefs.leftHandedLayout) VoxelToolMode.entries.reversed() else VoxelToolMode.entries
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Prominent Arrow Button to Hide / Open bottom panel
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(
+                                    if (bottomToolsExpanded) Color(0xFF0369A1) else Color(0xFF1E293B)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (bottomToolsExpanded) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    shape = RoundedCornerShape(9.dp)
+                                )
+                                .clickable { bottomToolsExpanded = !bottomToolsExpanded }
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (bottomToolsExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                contentDescription = if (bottomToolsExpanded) "Hide Bottom Tools" else "Open Bottom Tools",
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (bottomToolsExpanded) "Hide" else "Tools",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(orderedQuickTools) { tool ->
+                                val selected = state.activeTool == tool
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(
+                                            if (selected) Color(0xFF0EA5E9).copy(alpha = 0.24f) else Color(0xFF162033)
+                                        )
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) Color(0xFF38BDF8) else Color(0xFF283548),
+                                            shape = RoundedCornerShape(9.dp)
+                                        )
+                                        .combinedClickable(
+                                            onClick = { vm.selectTool(tool) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                vm.selectTool(tool)
+                                                toolSettingsTarget = tool
+                                            }
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = voxelToolIcon(tool),
+                                        contentDescription = tool.label,
+                                        tint = if (selected) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = tool.label,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else Color(0xFFCBD5E1)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Sleek Color Selection Sliding Bar (Hue/Tone continuous slider <-> Palette swatch slider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(state.activeColor))
+                                .border(2.dp, Color.White, CircleShape)
+                                .clickable { spectrumColorBarMode = !spectrumColorBarMode }
+                        )
+
+                        if (spectrumColorBarMode) {
+                            HueSlidingBar(
+                                colorArgb = state.activeColor,
+                                onColorChange = vm::selectActiveColor,
+                                barHeight = 16.dp,
+                                modifier = Modifier.weight(0.58f)
+                            )
+                            ToneSlidingBar(
+                                colorArgb = state.activeColor,
+                                onColorChange = vm::selectActiveColor,
+                                barHeight = 16.dp,
+                                modifier = Modifier.weight(0.42f)
+                            )
+                        } else {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                reverseLayout = prefs.leftHandedLayout,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                items(state.palette) { c ->
+                                    val picked = (c and 0x00FFFFFF) == (state.activeColor and 0x00FFFFFF)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(21.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(c))
+                                            .border(
+                                                width = if (picked) 2.dp else 1.dp,
+                                                color = if (picked) Color.White else Color(0xFF334155),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { vm.selectActiveColor(c) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = if (spectrumColorBarMode) "Pal" else "Hue",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF38BDF8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF1E293B))
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+                                .clickable { spectrumColorBarMode = !spectrumColorBarMode }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            // Arrow-Collapsible Bottom Tool, Pose & Material Deck
+            AnimatedVisibility(
+                visible = bottomToolsExpanded,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
 
             // Sleek Single-Row Pose Timeline + Expandable Rig Drawer
             Surface(
@@ -688,7 +881,7 @@ fun ModelEditor3DScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.47f)
+                    .heightIn(max = 260.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -699,6 +892,7 @@ fun ModelEditor3DScreen(
                             properties = state.selectedMaterialProperties,
                             colorEntries = state.colorEntries,
                             onSelectColor = vm::selectMaterialColor,
+                            onPickBrushColor = vm::selectActiveColor,
                             onMetallicChange = { vm.setMetallic(metallic = it) },
                             onRoughnessChange = { vm.setRoughness(roughness = it) },
                             onEmissiveChange = { vm.setEmissive(emissive = it) },
@@ -721,19 +915,49 @@ fun ModelEditor3DScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("Voxel Sculpture Tools", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                                Text("Voxel Sculpture Tools (Hold any tool for settings)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val toolsOrdered = if (prefs.leftHandedLayout) VoxelToolMode.entries.reversed() else VoxelToolMode.entries
                                     toolsOrdered.forEach { tool ->
-                                        FilterChip(
-                                            selected = state.activeTool == tool,
-                                            onClick = { vm.selectTool(tool) },
-                                            label = { Text(tool.label, fontSize = 11.sp) }
-                                        )
+                                        val selected = state.activeTool == tool
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (selected) Color(0xFF0369A1) else Color(0xFF1E293B))
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (selected) Color(0xFF38BDF8) else Color(0xFF334155),
+                                                    shape = RoundedCornerShape(9.dp)
+                                                )
+                                                .combinedClickable(
+                                                    onClick = { vm.selectTool(tool) },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        vm.selectTool(tool)
+                                                        toolSettingsTarget = tool
+                                                    }
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = voxelToolIcon(tool),
+                                                contentDescription = tool.label,
+                                                tint = if (selected) Color.White else Color(0xFF38BDF8),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = tool.label,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = Color.White
+                                            )
+                                        }
                                     }
                                 }
 
@@ -762,39 +986,23 @@ fun ModelEditor3DScreen(
                                     )
                                 }
 
-                                Text("Active Brush Color", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    state.palette.forEach { c ->
-                                        val selected = c == state.activeColor
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(c))
-                                                .border(
-                                                    width = if (selected) 2.5.dp else 1.dp,
-                                                    color = if (selected) Color.White else Color(0xFF334155),
-                                                    shape = CircleShape
-                                                )
-                                                .clickable { vm.selectActiveColor(c) }
-                                        )
-                                    }
-                                }
+                                Text("Active Brush Color & Hue Sliding Bar", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                StudioColorSlidingPanel(
+                                    activeColorArgb = state.activeColor,
+                                    palette = state.palette,
+                                    onSelectColor = vm::selectActiveColor,
+                                    reversePaletteLayout = prefs.leftHandedLayout
+                                )
 
                                 val voxelRamp = remember(state.activeColor) {
                                     HueShiftRampGenerator.generateHueShiftedRamp(state.activeColor)
                                 }
                                 Text("Hue-Shifted Ramp", fontSize = 11.sp, color = Color(0xFF94A3B8))
-                                FlowRow(
+                                LazyRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    voxelRamp.forEach { rc ->
+                                    items(voxelRamp) { rc ->
                                         val selected = rc == state.activeColor
                                         Box(
                                             modifier = Modifier
@@ -1026,7 +1234,279 @@ fun ModelEditor3DScreen(
                     }
                 }
             }
+                }
+            } // end AnimatedVisibility (bottomToolsExpanded)
         }
+    }
+
+    toolSettingsTarget?.let { targetTool ->
+        AlertDialog(
+            onDismissRequest = { toolSettingsTarget = null },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(voxelToolIcon(targetTool), contentDescription = null, tint = Color(0xFF38BDF8))
+                    Text("${targetTool.label} Settings", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when (targetTool) {
+                        VoxelToolMode.ORBIT -> {
+                            Text("Camera Angles & Viewfinder", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                CameraPreset.entries.forEach { preset ->
+                                    FilterChip(
+                                        selected = state.cameraPreset == preset,
+                                        onClick = { vm.selectCameraPreset(preset) },
+                                        label = { Text(preset.label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = state.autoRotate,
+                                    onClick = vm::toggleAutoRotate,
+                                    label = { Text("Auto Rotate", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = state.depthPreview,
+                                    onClick = vm::toggleDepthPreview,
+                                    label = { Text("Depth Heatmap", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = state.showFloorGrid,
+                                    onClick = vm::toggleFloorGrid,
+                                    label = { Text("Floor Grid", fontSize = 11.sp) }
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    vm.resetCameraView()
+                                    toolSettingsTarget = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text(" Reset Camera & Zoom", fontSize = 12.sp)
+                            }
+                        }
+
+                        VoxelToolMode.STAMP -> {
+                            Text("3D Stamp Shape", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                VoxelStampPreset.entries.forEach { preset ->
+                                    FilterChip(
+                                        selected = state.activeStampPreset == preset,
+                                        onClick = { vm.selectStampPreset(preset) },
+                                        label = { Text(preset.label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = state.stampRotationSteps > 0,
+                                    onClick = vm::cycleStampRotation,
+                                    label = { Text("Rotate: ${state.stampRotationSteps * 90}°", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = state.stampCarveMode,
+                                    onClick = vm::toggleStampCarveMode,
+                                    label = { Text(if (state.stampCarveMode) "Carve CSG (Subtract)" else "Add CSG", fontSize = 11.sp) }
+                                )
+                            }
+                            Text("Mirror Symmetry", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(selected = state.symmetryX, onClick = vm::toggleSymmetryX, label = { Text("Mirror X", fontSize = 11.sp) })
+                                FilterChip(selected = state.symmetryY, onClick = vm::toggleSymmetryY, label = { Text("Mirror Y", fontSize = 11.sp) })
+                                FilterChip(selected = state.symmetryZ, onClick = vm::toggleSymmetryZ, label = { Text("Mirror Z", fontSize = 11.sp) })
+                            }
+                            Text("Stamp Color", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            StudioColorSlidingPanel(
+                                activeColorArgb = state.activeColor,
+                                palette = state.palette,
+                                onSelectColor = vm::selectActiveColor,
+                                reversePaletteLayout = prefs.leftHandedLayout
+                            )
+                        }
+
+                        VoxelToolMode.PICK -> {
+                            val props = state.selectedMaterialProperties.clamped()
+                            Text(
+                                text = "Selected Color ${state.selectedMaterialColor.toHexRgbString()} · M ${(props.metallic * 100f).roundToInt()}% R ${(props.roughness * 100f).roundToInt()}%",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF38BDF8)
+                            )
+                            StudioColorSlidingPanel(
+                                activeColorArgb = state.activeColor,
+                                palette = state.palette,
+                                onSelectColor = vm::selectActiveColor,
+                                reversePaletteLayout = prefs.leftHandedLayout
+                            )
+                            Text("Quick Surface Material", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                VoxelMaterialPresets.ALL.forEach { preset ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { vm.applyMaterialPreset(preset) },
+                                        label = { Text(preset.label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    vm.selectTab(ModelEditorTab.MATERIALS)
+                                    bottomToolsExpanded = true
+                                    toolSettingsTarget = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open Full PBR Material Sliders", fontSize = 12.sp)
+                            }
+                        }
+
+                        VoxelToolMode.ERASE -> {
+                            Text("Erase Symmetry & Precision Y-Slice", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(selected = state.symmetryX, onClick = vm::toggleSymmetryX, label = { Text("Mirror X", fontSize = 11.sp) })
+                                FilterChip(selected = state.symmetryY, onClick = vm::toggleSymmetryY, label = { Text("Mirror Y", fontSize = 11.sp) })
+                                FilterChip(selected = state.symmetryZ, onClick = vm::toggleSymmetryZ, label = { Text("Mirror Z", fontSize = 11.sp) })
+                                FilterChip(selected = state.showFloorGrid, onClick = vm::toggleFloorGrid, label = { Text("Floor Grid", fontSize = 11.sp) })
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = state.isolatedSliceY != null,
+                                    onClick = vm::toggleIsolateSlice,
+                                    label = { Text(state.isolatedSliceY?.let { "Slice Y=$it" } ?: "Isolate Y", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    enabled = (state.isolatedSliceY ?: 0) > 0,
+                                    onClick = { vm.stepSliceY(-1) },
+                                    label = { Text("Y -1", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    enabled = (state.isolatedSliceY ?: 0) < state.gridSize - 1,
+                                    onClick = { vm.stepSliceY(1) },
+                                    label = { Text("Y +1", fontSize = 11.sp) }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { vm.hollowInteriorVoxels() },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Hollow Interior", fontSize = 11.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        vm.clearScene()
+                                        toolSettingsTarget = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Clear Pose", fontSize = 11.sp)
+                                }
+                            }
+                        }
+
+                        VoxelToolMode.ADD,
+                        VoxelToolMode.BOX,
+                        VoxelToolMode.FILL,
+                        VoxelToolMode.PAINT -> {
+                            Text("Brush Color & Spectrum Slider", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            StudioColorSlidingPanel(
+                                activeColorArgb = state.activeColor,
+                                palette = state.palette,
+                                onSelectColor = vm::selectActiveColor,
+                                reversePaletteLayout = prefs.leftHandedLayout
+                            )
+                            Text("Mirror Symmetry & Floor Grid", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(selected = state.symmetryX, onClick = vm::toggleSymmetryX, label = { Text("Mirror X", fontSize = 11.sp) })
+                                FilterChip(selected = state.symmetryY, onClick = vm::toggleSymmetryY, label = { Text("Mirror Y", fontSize = 11.sp) })
+                                FilterChip(selected = state.symmetryZ, onClick = vm::toggleSymmetryZ, label = { Text("Mirror Z", fontSize = 11.sp) })
+                                FilterChip(selected = state.showFloorGrid, onClick = vm::toggleFloorGrid, label = { Text("Floor Grid", fontSize = 11.sp) })
+                            }
+                            Text("Precision Y-Slice Lock", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = state.isolatedSliceY != null,
+                                    onClick = vm::toggleIsolateSlice,
+                                    label = { Text(state.isolatedSliceY?.let { "Slice Y=$it" } ?: "Isolate Y", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    enabled = (state.isolatedSliceY ?: 0) > 0,
+                                    onClick = { vm.stepSliceY(-1) },
+                                    label = { Text("Y -1", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    enabled = (state.isolatedSliceY ?: 0) < state.gridSize - 1,
+                                    onClick = { vm.stepSliceY(1) },
+                                    label = { Text("Y +1", fontSize = 11.sp) }
+                                )
+                                if (state.isolatedSliceY != null) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = vm::clearSliceIsolation,
+                                        label = { Text("All Y", fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { toolSettingsTarget = null }) {
+                    Text("Done")
+                }
+            }
+        )
     }
 
     if (showRenamePoseDialog) {
@@ -1250,6 +1730,17 @@ fun ModelEditor3DScreen(
             }
         }
     }
+}
+
+private fun voxelToolIcon(tool: VoxelToolMode): ImageVector = when (tool) {
+    VoxelToolMode.ORBIT -> Icons.Default._3dRotation
+    VoxelToolMode.ADD -> Icons.Default.AddBox
+    VoxelToolMode.BOX -> Icons.Default.ViewInAr
+    VoxelToolMode.FILL -> Icons.Default.FormatColorFill
+    VoxelToolMode.PAINT -> Icons.Default.Brush
+    VoxelToolMode.ERASE -> Icons.Default.LayersClear
+    VoxelToolMode.PICK -> Icons.Default.Colorize
+    VoxelToolMode.STAMP -> Icons.Default.Category
 }
 
 private class ViewportHitCache {

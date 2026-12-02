@@ -889,6 +889,11 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setBrushSize(size: Int) {
+        val clamped = size.coerceIn(1, 6)
+        _uiState.update { st -> st.copy(brushSize = clamped) }
+    }
+
     fun requestResetZoom() {
         _uiState.update { it.copy(resetZoomToken = it.resetZoomToken + 1) }
     }
@@ -901,6 +906,10 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             SymmetryAxis.XY -> SymmetryAxis.NONE
         }
         _uiState.update { it.copy(symmetry = next) }
+    }
+
+    fun setSymmetry(axis: SymmetryAxis) {
+        _uiState.update { it.copy(symmetry = axis) }
     }
 
     fun cycleLoopMode() {

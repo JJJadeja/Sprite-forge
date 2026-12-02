@@ -5,10 +5,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,7 +124,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -142,9 +146,13 @@ import com.spriteforge.studio.domain.model.LayerBlendMode
 import com.spriteforge.studio.domain.model.PaletteTools
 import com.spriteforge.studio.domain.model.ShadeDirection
 import com.spriteforge.studio.domain.model.SpriteExportScale
+import com.spriteforge.studio.domain.model.SymmetryAxis
 import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
 import com.spriteforge.studio.engine.canvas2d.SmearDirection
+import com.spriteforge.studio.ui.components.HueSlidingBar
+import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
+import com.spriteforge.studio.ui.components.ToneSlidingBar
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
@@ -152,7 +160,7 @@ import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun Editor2DScreen(
     onSwitchMode: (String) -> Unit,
@@ -160,11 +168,15 @@ fun Editor2DScreen(
 ) {
     val state by vm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptic = LocalHapticFeedback.current
 
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showPaletteDrawer by remember { mutableStateOf(false) }
+    var spectrumColorBarMode by remember { mutableStateOf(false) }
     var timelineExpanded by remember { mutableStateOf(false) }
     var toolsGridExpanded by remember { mutableStateOf(false) }
+    var toolSettingsTarget by remember { mutableStateOf<CanvasTool?>(null) }
+    var symSettingsOpen by remember { mutableStateOf(false) }
     var showLayersSheet by remember { mutableStateOf(false) }
     var showOnionSkinSheet by remember { mutableStateOf(false) }
     var showProjectsSheet by remember { mutableStateOf(false) }
@@ -547,27 +559,55 @@ fun Editor2DScreen(
                                     )
                                 }
 
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    reverseLayout = state.preferences.leftHandedLayout,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    items(state.project.palette) { colorInt ->
-                                        val isSelected = colorInt == state.activeColor
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(colorInt))
-                                                .border(
-                                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                                    color = if (isSelected) Color.White else Color(0xFF334155),
-                                                    shape = CircleShape
-                                                )
-                                                .clickable { vm.selectColor(colorInt) }
-                                        )
+                                if (spectrumColorBarMode) {
+                                    HueSlidingBar(
+                                        colorArgb = state.activeColor,
+                                        onColorChange = vm::selectColor,
+                                        barHeight = 16.dp,
+                                        modifier = Modifier.weight(0.58f)
+                                    )
+                                    ToneSlidingBar(
+                                        colorArgb = state.activeColor,
+                                        onColorChange = vm::selectColor,
+                                        barHeight = 16.dp,
+                                        modifier = Modifier.weight(0.42f)
+                                    )
+                                } else {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        reverseLayout = state.preferences.leftHandedLayout,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        items(state.project.palette) { colorInt ->
+                                            val isSelected = colorInt == state.activeColor
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(colorInt))
+                                                    .border(
+                                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                                        color = if (isSelected) Color.White else Color(0xFF334155),
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable { vm.selectColor(colorInt) }
+                                            )
+                                        }
                                     }
                                 }
+
+                                Text(
+                                    text = if (spectrumColorBarMode) "Pal" else "Hue",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
+                                        .clickable { spectrumColorBarMode = !spectrumColorBarMode }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
 
                                 when {
                                     state.activeTool == CanvasTool.PENCIL || state.activeTool == CanvasTool.ERASER -> {
@@ -867,53 +907,70 @@ fun Editor2DScreen(
                                     vm.selectTool(tool)
                                     toolsGridExpanded = false
                                 }
-                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f)) {
+                                val openToolSettings: (CanvasTool) -> Unit = { tool ->
+                                    vm.selectTool(tool)
+                                    toolsGridExpanded = false
+                                    toolSettingsTarget = tool
+                                }
+                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.PENCIL) }) {
                                     pickTool(CanvasTool.PENCIL)
                                 }
-                                ToolButton(Icons.Default.Gradient, "Dither", state.activeTool == CanvasTool.DITHER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Gradient, "Dither", state.activeTool == CanvasTool.DITHER, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.DITHER) }) {
                                     pickTool(CanvasTool.DITHER)
                                 }
-                                ToolButton(Icons.Default.Exposure, "Shade", state.activeTool == CanvasTool.SHADE, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Exposure, "Shade", state.activeTool == CanvasTool.SHADE, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.SHADE) }) {
                                     pickTool(CanvasTool.SHADE)
                                 }
-                                ToolButton(Icons.Default.Category, "Stamp", state.activeTool == CanvasTool.STAMP, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Category, "Stamp", state.activeTool == CanvasTool.STAMP, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.STAMP) }) {
                                     pickTool(CanvasTool.STAMP)
                                 }
-                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.ERASER) }) {
                                     pickTool(CanvasTool.ERASER)
                                 }
-                                ToolButton(Icons.Default.ShowChart, "Line", state.activeTool == CanvasTool.LINE, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.ShowChart, "Line", state.activeTool == CanvasTool.LINE, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.LINE) }) {
                                     pickTool(CanvasTool.LINE)
                                 }
-                                ToolButton(Icons.Default.CropSquare, "Rect", state.activeTool == CanvasTool.RECT, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.CropSquare, "Rect", state.activeTool == CanvasTool.RECT, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.RECT) }) {
                                     pickTool(CanvasTool.RECT)
                                 }
-                                ToolButton(Icons.Default.RadioButtonUnchecked, "Circle", state.activeTool == CanvasTool.CIRCLE, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.RadioButtonUnchecked, "Circle", state.activeTool == CanvasTool.CIRCLE, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.CIRCLE) }) {
                                     pickTool(CanvasTool.CIRCLE)
                                 }
-                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.BUCKET) }) {
                                     pickTool(CanvasTool.BUCKET)
                                 }
-                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.EYEDROPPER) }) {
                                     pickTool(CanvasTool.EYEDROPPER)
                                 }
-                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.SELECT) }) {
                                     pickTool(CanvasTool.SELECT)
                                 }
-                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f), onLongClick = { openToolSettings(CanvasTool.MOVE) }) {
                                     pickTool(CanvasTool.MOVE)
                                 }
-                                ToolButton(Icons.Default.Flip, "Sym", state.symmetry.name != "NONE", Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Flip, "Sym", state.symmetry.name != "NONE", Modifier.weight(1f), onLongClick = {
+                                    toolsGridExpanded = false
+                                    symSettingsOpen = true
+                                }) {
                                     vm.cycleSymmetry()
                                 }
-                                ToolButton(Icons.Default.GridView, "Tile", state.tileModeEnabled, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.GridView, "Tile", state.tileModeEnabled, Modifier.weight(1f), onLongClick = {
+                                    toolsGridExpanded = false
+                                    showTilePreviewDialog = true
+                                }) {
                                     vm.toggleTileMode()
                                 }
-                                ToolButton(Icons.Default.Wallpaper, "Trace", state.referenceBitmap != null && state.referenceVisible, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Wallpaper, "Trace", state.referenceBitmap != null && state.referenceVisible, Modifier.weight(1f), onLongClick = {
+                                    toolsGridExpanded = false
+                                    showReferenceSheet = true
+                                }) {
                                     toolsGridExpanded = false
                                     showReferenceSheet = true
                                 }
-                                ToolButton(Icons.Default.FilterBAndW, "Values", state.valueCheckGrayscale, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.FilterBAndW, "Values", state.valueCheckGrayscale, Modifier.weight(1f), onLongClick = {
+                                    toolsGridExpanded = false
+                                    showCleanupFxSheet = true
+                                }) {
                                     vm.toggleValueCheckGrayscale()
                                 }
                             }
@@ -946,50 +1003,92 @@ fun Editor2DScreen(
                                     icon = if (toolsGridExpanded) Icons.Default.ExpandMore else (secondaryMeta?.first ?: Icons.Default.GridView),
                                     label = if (toolsGridExpanded) "Hide" else (secondaryMeta?.second ?: "Tools"),
                                     active = toolsGridExpanded || secondaryMeta != null,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    onLongClick = if (secondaryMeta != null) {
+                                        { toolSettingsTarget = state.activeTool }
+                                    } else null
                                 ) { toolsGridExpanded = !toolsGridExpanded }
-                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.MOVE)
+                                    toolSettingsTarget = CanvasTool.MOVE
+                                }) {
                                     vm.selectTool(CanvasTool.MOVE)
                                 }
-                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.SELECT)
+                                    toolSettingsTarget = CanvasTool.SELECT
+                                }) {
                                     vm.selectTool(CanvasTool.SELECT)
                                 }
-                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.EYEDROPPER)
+                                    toolSettingsTarget = CanvasTool.EYEDROPPER
+                                }) {
                                     vm.selectTool(CanvasTool.EYEDROPPER)
                                 }
-                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.BUCKET)
+                                    toolSettingsTarget = CanvasTool.BUCKET
+                                }) {
                                     vm.selectTool(CanvasTool.BUCKET)
                                 }
-                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.ERASER)
+                                    toolSettingsTarget = CanvasTool.ERASER
+                                }) {
                                     vm.selectTool(CanvasTool.ERASER)
                                 }
-                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.PENCIL)
+                                    toolSettingsTarget = CanvasTool.PENCIL
+                                }) {
                                     vm.selectTool(CanvasTool.PENCIL)
                                 }
                             } else {
-                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Brush, "Draw", state.activeTool == CanvasTool.PENCIL, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.PENCIL)
+                                    toolSettingsTarget = CanvasTool.PENCIL
+                                }) {
                                     vm.selectTool(CanvasTool.PENCIL)
                                 }
-                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.AutoFixHigh, "Erase", state.activeTool == CanvasTool.ERASER, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.ERASER)
+                                    toolSettingsTarget = CanvasTool.ERASER
+                                }) {
                                     vm.selectTool(CanvasTool.ERASER)
                                 }
-                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.FormatColorFill, "Fill", state.activeTool == CanvasTool.BUCKET, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.BUCKET)
+                                    toolSettingsTarget = CanvasTool.BUCKET
+                                }) {
                                     vm.selectTool(CanvasTool.BUCKET)
                                 }
-                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.Colorize, "Pick", state.activeTool == CanvasTool.EYEDROPPER, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.EYEDROPPER)
+                                    toolSettingsTarget = CanvasTool.EYEDROPPER
+                                }) {
                                     vm.selectTool(CanvasTool.EYEDROPPER)
                                 }
-                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.SelectAll, "Select", state.activeTool == CanvasTool.SELECT, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.SELECT)
+                                    toolSettingsTarget = CanvasTool.SELECT
+                                }) {
                                     vm.selectTool(CanvasTool.SELECT)
                                 }
-                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f)) {
+                                ToolButton(Icons.Default.OpenWith, "Move", state.activeTool == CanvasTool.MOVE, Modifier.weight(1f), onLongClick = {
+                                    vm.selectTool(CanvasTool.MOVE)
+                                    toolSettingsTarget = CanvasTool.MOVE
+                                }) {
                                     vm.selectTool(CanvasTool.MOVE)
                                 }
                                 ToolButton(
                                     icon = if (toolsGridExpanded) Icons.Default.ExpandMore else (secondaryMeta?.first ?: Icons.Default.GridView),
                                     label = if (toolsGridExpanded) "Hide" else (secondaryMeta?.second ?: "Tools"),
                                     active = toolsGridExpanded || secondaryMeta != null,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    onLongClick = if (secondaryMeta != null) {
+                                        { toolSettingsTarget = state.activeTool }
+                                    } else null
                                 ) { toolsGridExpanded = !toolsGridExpanded }
                             }
                         }
@@ -3147,7 +3246,8 @@ fun Editor2DScreen(
                     Text("• Select Bar: Copy, Cut, Paste, Flip H/V, Rot 90°, and RotSprite ±15°/±45°.", fontSize = 13.sp)
                     Text("• Pinch / 2-Finger Drag (2D): Smooth zoom & pan canvas.", fontSize = 13.sp)
                     Text("• 2-Finger Quick Tap (2D): Instant haptic Undo.", fontSize = 13.sp)
-                    Text("• HSV / Hex Swatch: Tap the active color pill to mix custom colors.", fontSize = 13.sp)
+                    Text("• Hold Any Tool (2D / 3D): Open Brush, Shape, Stamp, Symmetry & Camera settings.", fontSize = 13.sp)
+                    Text("• Color Sliding Bar: Slide across Hue & Tone bars or switch to palette swatches.", fontSize = 13.sp)
                     Text("• 3D Studio & Baker: Sculpt voxels, import/export .VOX, export .GLB, GIF, Godot .tres & Unity JSON.", fontSize = 13.sp)
                 }
             },
@@ -3155,6 +3255,252 @@ fun Editor2DScreen(
                 TextButton(onClick = { showGesturesDialog = false }) {
                     Text("Got It")
                 }
+            }
+        )
+    }
+
+    toolSettingsTarget?.let { tool ->
+        AlertDialog(
+            onDismissRequest = { toolSettingsTarget = null },
+            title = {
+                Text(
+                    text = when (tool) {
+                        CanvasTool.PENCIL -> "Brush / Draw Settings"
+                        CanvasTool.ERASER -> "Eraser Settings"
+                        CanvasTool.DITHER -> "Dither Brush Settings"
+                        CanvasTool.SHADE -> "Shade Brush Settings"
+                        CanvasTool.STAMP -> "Stamp Tool Settings"
+                        CanvasTool.LINE -> "Line Tool Settings"
+                        CanvasTool.RECT -> "Rectangle Tool Settings"
+                        CanvasTool.CIRCLE -> "Circle Tool Settings"
+                        CanvasTool.BUCKET -> "Paint Bucket Settings"
+                        CanvasTool.EYEDROPPER -> "Color Sampler Settings"
+                        CanvasTool.SELECT -> "Selection Tool Settings"
+                        CanvasTool.MOVE -> "Move Layer Settings"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (tool in listOf(
+                            CanvasTool.PENCIL,
+                            CanvasTool.ERASER,
+                            CanvasTool.DITHER,
+                            CanvasTool.SHADE,
+                            CanvasTool.LINE,
+                            CanvasTool.RECT,
+                            CanvasTool.CIRCLE
+                        )
+                    ) {
+                        Text(
+                            text = "Stroke Size: ${state.brushSize}px",
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF38BDF8),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Slider(
+                            value = state.brushSize.toFloat(),
+                            onValueChange = { vm.setBrushSize(it.roundToInt()) },
+                            valueRange = 1f..6f,
+                            steps = 4
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(1, 2, 3, 4, 5, 6).forEach { sz ->
+                                FilterChip(
+                                    selected = state.brushSize == sz,
+                                    onClick = { vm.setBrushSize(sz) },
+                                    label = { Text("${sz}px", fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (tool == CanvasTool.PENCIL || tool == CanvasTool.ERASER) {
+                        FilterChip(
+                            selected = state.pixelPerfectEnabled,
+                            onClick = vm::togglePixelPerfect,
+                            label = {
+                                Text(
+                                    if (state.pixelPerfectEnabled) "Pixel-Perfect: ON (Jaggy-free)" else "Pixel-Perfect: OFF",
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                    }
+
+                    if (tool == CanvasTool.SHADE) {
+                        Text("Shading Mode", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = state.shadeDirection == ShadeDirection.LIGHTEN,
+                                onClick = { if (state.shadeDirection != ShadeDirection.LIGHTEN) vm.toggleShadeDirection() },
+                                label = { Text("Highlight (+)", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = state.shadeDirection == ShadeDirection.DARKEN,
+                                onClick = { if (state.shadeDirection != ShadeDirection.DARKEN) vm.toggleShadeDirection() },
+                                label = { Text("Shadow (−)", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    if (tool == CanvasTool.RECT || tool == CanvasTool.CIRCLE) {
+                        FilterChip(
+                            selected = state.shapeFilled,
+                            onClick = vm::toggleShapeFilled,
+                            label = { Text(if (state.shapeFilled) "Fill Mode: Solid Shape" else "Fill Mode: Outline", fontSize = 11.sp) }
+                        )
+                    }
+
+                    if (tool == CanvasTool.STAMP) {
+                        Text("Stamp Preset", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            BuiltInPixelStamp.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = state.activeStampLabel == preset.label,
+                                    onClick = { vm.selectBuiltInStamp(preset) },
+                                    label = { Text(preset.label, fontSize = 11.sp) }
+                                )
+                            }
+                            if (state.hasCustomStamp) {
+                                FilterChip(
+                                    selected = state.activeStampLabel.startsWith("Custom"),
+                                    onClick = vm::activateCustomStamp,
+                                    label = { Text(state.activeStampLabel, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = vm::saveSelectionAsStamp, modifier = Modifier.weight(1f)) {
+                                Text("From Selection", fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = vm::flipStampHorizontal, modifier = Modifier.weight(1f)) {
+                                Text("Flip H", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    if (tool == CanvasTool.SELECT || tool == CanvasTool.MOVE) {
+                        Text("Canvas Alignment & Selection", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(selected = false, onClick = vm::copySelection, label = { Text("Copy", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = vm::cutSelection, label = { Text("Cut", fontSize = 11.sp) })
+                            FilterChip(selected = false, enabled = state.hasClipboard, onClick = vm::pasteClipboard, label = { Text("Paste", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = vm::flipSelectionHorizontal, label = { Text("Flip H", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = vm::flipSelectionVertical, label = { Text("Flip V", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = vm::rotateSelection90Cw, label = { Text("Rot 90°", fontSize = 11.sp) })
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    toolSettingsTarget = null
+                                    showCustomRotDialog = true
+                                },
+                                label = { Text("RotSprite…", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    if (tool != CanvasTool.ERASER && tool != CanvasTool.SELECT && tool != CanvasTool.MOVE) {
+                        Text("Active Color Sliding Bar", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                        StudioColorSlidingPanel(
+                            activeColorArgb = state.activeColor,
+                            palette = state.project.palette,
+                            onSelectColor = vm::selectColor,
+                            reversePaletteLayout = state.preferences.leftHandedLayout
+                        )
+                    }
+
+                    Text("Symmetry & Canvas Wrap", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SymmetryAxis.entries.forEach { axis ->
+                            FilterChip(
+                                selected = state.symmetry == axis,
+                                onClick = { vm.setSymmetry(axis) },
+                                label = { Text(axis.name, fontSize = 11.sp) }
+                            )
+                        }
+                        FilterChip(
+                            selected = state.tileModeEnabled,
+                            onClick = vm::toggleTileMode,
+                            label = { Text("Tile 3×3", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = state.showGrid,
+                            onClick = vm::toggleGrid,
+                            label = { Text("Grid", fontSize = 11.sp) }
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        toolSettingsTarget = null
+                        showColorPicker = true
+                    }
+                ) {
+                    Text("HSV / Hex")
+                }
+            },
+            confirmButton = {
+                Button(onClick = { toolSettingsTarget = null }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
+
+    if (symSettingsOpen) {
+        AlertDialog(
+            onDismissRequest = { symSettingsOpen = false },
+            title = { Text("Symmetry & Canvas Guides", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Mirror Axis", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SymmetryAxis.entries.forEach { axis ->
+                            FilterChip(
+                                selected = state.symmetry == axis,
+                                onClick = { vm.setSymmetry(axis) },
+                                label = { Text(axis.name, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(selected = state.showGrid, onClick = vm::toggleGrid, label = { Text("Pixel Grid", fontSize = 11.sp) })
+                        FilterChip(selected = state.showCenterGuides, onClick = vm::toggleCenterGuides, label = { Text("Center Crosshair", fontSize = 11.sp) })
+                        FilterChip(selected = state.tileModeEnabled, onClick = vm::toggleTileMode, label = { Text("Tile Wrap 3×3", fontSize = 11.sp) })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { symSettingsOpen = false }) { Text("Done") }
             }
         )
     }
@@ -3192,20 +3538,31 @@ private fun SelectionActionChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolButton(
     icon: ImageVector,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
             .background(if (active) Color(0xFF0EA5E9).copy(alpha = 0.22f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
             .padding(horizontal = 4.dp, vertical = 5.dp)
     ) {
         Icon(
