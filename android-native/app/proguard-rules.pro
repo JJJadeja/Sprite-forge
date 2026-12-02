@@ -29,7 +29,7 @@
 -keepclassmembers class * {
     @com.google.android.filament.proguard.UsedByReflection <methods>;
     @com.google.android.filament.proguard.UsedByReflection <fields>;
-    @com.google.android.filament.proguard.UsedByReflection <init>;
+    @com.google.android.filament.proguard.UsedByReflection <init>(...);
 }
 -keep class io.github.sceneview.** { *; }
 -keepclassmembers class io.github.sceneview.** { *; }
