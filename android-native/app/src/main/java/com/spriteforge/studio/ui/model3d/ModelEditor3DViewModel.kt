@@ -147,79 +147,106 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val loaded = VoxelStorage.loadOrCreateDefault(getApplication())
+            val pendingCmd = StudioBridge.open3DCommand.value
+            val pendingExtrude = StudioBridge.extrudedSeed.value
             val summaries = VoxelStorage.listSavedProjects(getApplication())
-            val initialFrames = if (loaded.keyframes.isNotEmpty()) {
-                loaded.keyframes
-            } else {
-                listOf(VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, loaded.voxels))
-            }
-            val initialVoxels = initialFrames.first().voxels
-            val firstColor = initialVoxels.firstOrNull()?.colorArgb?.normalizedVoxelColor()
-                ?: _uiState.value.selectedMaterialColor
-            StudioBridge.updateSharedMaterials(loaded.materials)
-            _uiState.update {
-                it.copy(
-                    projectId = loaded.id,
-                    projectName = loaded.name,
-                    projectTags = loaded.tags,
-                    savedProjects = summaries,
-                    gridSize = loaded.gridSize,
-                    voxels = initialVoxels,
-                    keyframes = initialFrames,
-                    activeKeyframeIndex = 0,
-                    voxelMaterials = loaded.materials,
-                    palette = if (loaded.palette.isNotEmpty()) loaded.palette else it.palette,
-                    selectedMaterialColor = firstColor
-                )
-            }
-        }
 
-        viewModelScope.launch {
-            StudioBridge.extrudedSeed.collect { seed ->
-                if (seed != null && seed.revision > lastExtrudeRevision) {
-                    lastExtrudeRevision = seed.revision
-                    playbackJob?.cancel()
-                    undoStack.clear()
-                    val firstPose = VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, seed.voxels)
-                    _uiState.update { st ->
-                        val firstColor = seed.palette.firstOrNull()?.normalizedVoxelColor() ?: st.activeColor
-                        st.copy(
-                            projectId = UUID.randomUUID().toString(),
-                            projectName = seed.sourceName,
-                            gridSize = seed.gridSize,
-                            voxels = seed.voxels,
-                            keyframes = listOf(firstPose),
+            when {
+                pendingCmd != null && pendingCmd.revision > lastOpen3DRevision -> {
+                    lastOpen3DRevision = pendingCmd.revision
+                    _uiState.update { it.copy(savedProjects = summaries) }
+                    when {
+                        pendingCmd.voxelProjectId != null -> openSavedVoxelProject(pendingCmd.voxelProjectId)
+                        pendingCmd.template != null -> loadTemplate(pendingCmd.template)
+                    }
+                }
+                pendingExtrude != null && pendingExtrude.revision > lastExtrudeRevision -> {
+                    lastExtrudeRevision = pendingExtrude.revision
+                    _uiState.update { it.copy(savedProjects = summaries) }
+                    applyExtrudedSeed(pendingExtrude)
+                }
+                else -> {
+                    val loaded = VoxelStorage.loadOrCreateDefault(getApplication())
+                    val refreshedSummaries = VoxelStorage.listSavedProjects(getApplication())
+                    val initialFrames = if (loaded.keyframes.isNotEmpty()) {
+                        loaded.keyframes
+                    } else {
+                        listOf(VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, loaded.voxels))
+                    }
+                    val initialVoxels = initialFrames.first().voxels
+                    val firstColor = initialVoxels.firstOrNull()?.colorArgb?.normalizedVoxelColor()
+                        ?: _uiState.value.selectedMaterialColor
+                    StudioBridge.updateSharedMaterials(loaded.materials)
+                    _uiState.update {
+                        it.copy(
+                            projectId = loaded.id,
+                            projectName = loaded.name,
+                            projectTags = loaded.tags,
+                            savedProjects = refreshedSummaries,
+                            gridSize = loaded.gridSize,
+                            voxels = initialVoxels,
+                            keyframes = initialFrames,
                             activeKeyframeIndex = 0,
-                            isPlayingAnimation = false,
-                            palette = seed.palette,
+                            voxelMaterials = loaded.materials,
+                            palette = if (loaded.palette.isNotEmpty()) loaded.palette else it.palette,
                             activeColor = firstColor,
-                            selectedMaterialColor = firstColor,
-                            isolatedSliceY = null,
-                            canUndo = false,
-                            cameraPreset = CameraPreset.ISOMETRIC,
-                            cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
-                            cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
-                            cameraZoom = 1.0f,
-                            statusMessage = "Extruded ${seed.sourceName} (${seed.voxels.size} voxels)"
+                            selectedMaterialColor = firstColor
                         )
                     }
-                    scheduleAutoSave()
                 }
             }
-        }
 
-        viewModelScope.launch {
-            StudioBridge.open3DCommand.collect { cmd ->
-                if (cmd != null && cmd.revision > lastOpen3DRevision) {
-                    lastOpen3DRevision = cmd.revision
-                    when {
-                        cmd.voxelProjectId != null -> openSavedVoxelProject(cmd.voxelProjectId)
-                        cmd.template != null -> loadTemplate(cmd.template)
+            launch {
+                StudioBridge.extrudedSeed.collect { seed ->
+                    if (seed != null && seed.revision > lastExtrudeRevision) {
+                        lastExtrudeRevision = seed.revision
+                        applyExtrudedSeed(seed)
+                    }
+                }
+            }
+
+            launch {
+                StudioBridge.open3DCommand.collect { cmd ->
+                    if (cmd != null && cmd.revision > lastOpen3DRevision) {
+                        lastOpen3DRevision = cmd.revision
+                        when {
+                            cmd.voxelProjectId != null -> openSavedVoxelProject(cmd.voxelProjectId)
+                            cmd.template != null -> loadTemplate(cmd.template)
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun applyExtrudedSeed(seed: com.spriteforge.studio.data.local.ExtrudedVoxelSeed) {
+        playbackJob?.cancel()
+        undoStack.clear()
+        val firstPose = VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, seed.voxels)
+        _uiState.update { st ->
+            val firstColor = seed.palette.firstOrNull()?.normalizedVoxelColor() ?: st.activeColor
+            st.copy(
+                projectId = UUID.randomUUID().toString(),
+                projectName = seed.sourceName,
+                gridSize = seed.gridSize,
+                voxels = seed.voxels,
+                keyframes = listOf(firstPose),
+                activeKeyframeIndex = 0,
+                isPlayingAnimation = false,
+                palette = seed.palette,
+                activeColor = firstColor,
+                selectedMaterialColor = firstColor,
+                isolatedSliceY = null,
+                pendingBoxAnchor = null,
+                canUndo = false,
+                cameraPreset = CameraPreset.ISOMETRIC,
+                cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
+                cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
+                cameraZoom = 1.0f,
+                statusMessage = "Extruded ${seed.sourceName} (${seed.voxels.size} voxels)"
+            )
+        }
+        saveProjectImmediately()
     }
 
     fun selectTab(tab: ModelEditorTab) {
@@ -1069,6 +1096,7 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadTemplate(template: VoxelTemplate) {
         playbackJob?.cancel()
+        autoSaveJob?.cancel()
         pushUndoSnapshot()
         StudioBridge.updateSharedMaterials(template.materials)
         val firstPose = VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, template.voxels)
@@ -1078,19 +1106,26 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 projectId = UUID.randomUUID().toString(),
                 projectName = template.name,
+                projectTags = emptyList(),
                 gridSize = template.gridSize,
                 voxels = template.voxels,
                 keyframes = listOf(firstPose),
                 activeKeyframeIndex = 0,
                 isPlayingAnimation = false,
                 voxelMaterials = template.materials,
+                activeColor = firstColor,
                 selectedMaterialColor = firstColor,
                 isolatedSliceY = null,
+                pendingBoxAnchor = null,
+                cameraPreset = CameraPreset.ISOMETRIC,
+                cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
+                cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
+                cameraZoom = 1.0f,
                 canUndo = undoStack.isNotEmpty(),
                 statusMessage = "Loaded template: ${template.name}"
             )
         }
-        scheduleAutoSave()
+        saveProjectImmediately()
     }
 
     fun loadSampleBot() = loadTemplate(VoxelTemplates.HERO_BOT)
@@ -1601,26 +1636,37 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
         undoStack.addLast(_uiState.value.voxels)
     }
 
+    private fun saveProjectImmediately() {
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            persistCurrentState()
+        }
+    }
+
     private fun scheduleAutoSave() {
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch {
             delay(450L)
-            val st = _uiState.value
-            val synced = syncPose(st.voxels, st.keyframes, st.activeKeyframeIndex)
-            val proj = VoxelProject(
-                id = st.projectId,
-                name = st.projectName,
-                gridSize = st.gridSize,
-                voxels = st.voxels,
-                keyframes = synced,
-                materials = st.voxelMaterials,
-                palette = st.palette,
-                tags = st.projectTags
-            )
-            VoxelStorage.saveActiveVoxelProject(getApplication(), proj)
-            val list = VoxelStorage.listSavedProjects(getApplication())
-            _uiState.update { it.copy(savedProjects = list) }
+            persistCurrentState()
         }
+    }
+
+    private suspend fun persistCurrentState() {
+        val st = _uiState.value
+        val synced = syncPose(st.voxels, st.keyframes, st.activeKeyframeIndex)
+        val proj = VoxelProject(
+            id = st.projectId,
+            name = st.projectName,
+            gridSize = st.gridSize,
+            voxels = st.voxels,
+            keyframes = synced,
+            materials = st.voxelMaterials,
+            palette = st.palette,
+            tags = st.projectTags
+        )
+        VoxelStorage.saveActiveVoxelProject(getApplication(), proj)
+        val list = VoxelStorage.listSavedProjects(getApplication())
+        _uiState.update { it.copy(savedProjects = list) }
     }
 
     private fun symmetryCoords(

@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.spriteforge.studio.data.local.SafBundleExporter
 import com.spriteforge.studio.data.local.StudioBridge
+import com.spriteforge.studio.data.local.VoxelStorage
 import com.spriteforge.studio.domain.model.BakeConfig
 import com.spriteforge.studio.domain.model.BayerPattern
 import com.spriteforge.studio.domain.model.BuiltInPalettes
@@ -18,11 +19,13 @@ import com.spriteforge.studio.domain.model.OutlineShaderMode
 import com.spriteforge.studio.domain.model.PaletteSwapGenerator
 import com.spriteforge.studio.domain.model.RetroPalette
 import com.spriteforge.studio.domain.model.SpriteExportScale
+import com.spriteforge.studio.domain.model.VoxelKeyframe
 import com.spriteforge.studio.domain.model.VoxelMaterialPreset
 import com.spriteforge.studio.domain.model.materialFor
 import com.spriteforge.studio.domain.model.normalizedVoxelColor
 import com.spriteforge.studio.domain.model.toHexRgbString
 import com.spriteforge.studio.engine.baker3d.FilamentOffscreenBaker
+import com.spriteforge.studio.engine.baker3d.GlbVoxelExporter
 import com.spriteforge.studio.engine.baker3d.SpriteAtlasMetadata
 import com.spriteforge.studio.engine.baker3d.SpriteBaker
 import com.spriteforge.studio.engine.baker3d.SpriteSheetPacker
@@ -41,6 +44,7 @@ data class Baker3DUiState(
     val poseUris: List<Uri> = emptyList(),
     val poseDurationsMs: List<Int> = emptyList(),
     val modelDisplayName: String? = null,
+    val isCustomExternalGlb: Boolean = false,
     val config: BakeConfig = BakeConfig(),
     val palette: List<Int> = BuiltInPalettes.ENDESGA32.colors,
     val selectedMaterialColor: Int = BuiltInPalettes.ENDESGA32.colors.first().normalizedVoxelColor(),
@@ -105,6 +109,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                             poseUris = seed.poseUris,
                             poseDurationsMs = seed.poseDurationsMs,
                             modelDisplayName = seed.displayName,
+                            isCustomExternalGlb = false,
                             config = st.config.copy(
                                 voxelMaterials = seed.materials,
                                 framesPerDirection = if (seed.poseUris.size > 1) poseCount else st.config.framesPerDirection
@@ -122,6 +127,47 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun syncFromActive3DProject(force: Boolean = false, silent: Boolean = false) {
+        val st = _uiState.value
+        if (st.isBaking) return
+        if (!force && st.isCustomExternalGlb && st.modelUri != null) return
+        viewModelScope.launch {
+            val active3D = VoxelStorage.loadOrCreateDefault(getApplication())
+            val frames = if (active3D.keyframes.isNotEmpty()) {
+                active3D.keyframes.filter { it.voxels.isNotEmpty() }
+            } else {
+                listOf(VoxelKeyframe("kf-1", "Pose 1", 180, active3D.voxels))
+            }
+            val poses = frames.map { it.voxels }.filter { it.isNotEmpty() }
+            if (poses.isEmpty()) return@launch
+            val durations = frames.map { it.durationMs }
+            runCatching {
+                GlbVoxelExporter.writeMultiPoseBakeGlbs(
+                    context = getApplication(),
+                    poseVoxelFrames = poses,
+                    voxelMaterials = active3D.materials
+                )
+            }.onSuccess { uris ->
+                val display = "${active3D.name} (${active3D.voxels.size}v).glb"
+                _uiState.update { cur ->
+                    cur.copy(
+                        modelUri = uris.first(),
+                        poseUris = uris,
+                        poseDurationsMs = durations,
+                        modelDisplayName = display,
+                        isCustomExternalGlb = false,
+                        config = cur.config.copy(
+                            voxelMaterials = active3D.materials,
+                            framesPerDirection = if (uris.size > 1) uris.size else cur.config.framesPerDirection
+                        ),
+                        palette = if (active3D.palette.isNotEmpty()) active3D.palette else cur.palette,
+                        message = if (silent) cur.message else "Synced ${active3D.name} from 3D Studio"
+                    )
+                }
+            }
+        }
+    }
+
     fun setModelUri(uri: Uri) {
         val rawName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
         _uiState.update {
@@ -129,6 +175,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                 modelUri = uri,
                 poseUris = emptyList(),
                 modelDisplayName = rawName ?: "model.glb",
+                isCustomExternalGlb = true,
                 message = "Loaded ${rawName ?: "3D model"}"
             )
         }

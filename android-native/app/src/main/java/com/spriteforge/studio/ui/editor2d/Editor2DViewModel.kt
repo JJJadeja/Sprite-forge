@@ -191,44 +191,77 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val prefs = StudioPreferencesStore.load(getApplication())
-            val loaded = ProjectStorage.loadOrCreateDefault(getApplication())
-            val projects = ProjectStorage.listSavedProjects(getApplication())
-            history.clear()
-            _uiState.update {
-                it.copy(
-                    project = loaded,
-                    savedProjects = projects,
-                    activeFrameIndex = 0,
-                    activeLayerIndex = 0,
-                    brushSize = prefs.defaultBrushSize,
-                    showGrid = prefs.showGridByDefault,
-                    preferences = prefs
-                )
-            }
-            StudioBridge.updateSharedPalette(loaded.palette)
-            refreshBitmaps()
-        }
-        viewModelScope.launch {
-            StudioPreferencesStore.preferences.collect { prefs ->
-                _uiState.update { it.copy(preferences = prefs) }
-            }
-        }
-        viewModelScope.launch {
-            StudioBridge.open2DCommand.collect { cmd ->
-                if (cmd != null && cmd.revision > lastOpen2DRevision) {
-                    lastOpen2DRevision = cmd.revision
+            val pendingOpen = StudioBridge.open2DCommand.value
+            val pendingBaked = StudioBridge.bakedTo2DSeed.value
+
+            when {
+                pendingOpen != null && pendingOpen.revision > lastOpen2DRevision -> {
+                    lastOpen2DRevision = pendingOpen.revision
+                    _uiState.update {
+                        it.copy(
+                            brushSize = prefs.defaultBrushSize,
+                            showGrid = prefs.showGridByDefault,
+                            preferences = prefs
+                        )
+                    }
                     when {
-                        cmd.projectId != null -> openSavedProject(cmd.projectId)
-                        cmd.createNewName != null -> createNewProject(cmd.createNewName, cmd.width, cmd.height)
+                        pendingOpen.projectId != null -> openSavedProject(pendingOpen.projectId)
+                        pendingOpen.createNewName != null -> createNewProject(pendingOpen.createNewName, pendingOpen.width, pendingOpen.height)
+                    }
+                }
+                pendingBaked != null && pendingBaked.revision > lastBakedTo2DRevision -> {
+                    lastBakedTo2DRevision = pendingBaked.revision
+                    _uiState.update {
+                        it.copy(
+                            brushSize = prefs.defaultBrushSize,
+                            showGrid = prefs.showGridByDefault,
+                            preferences = prefs
+                        )
+                    }
+                    importBakedFromBakerSeed(pendingBaked)
+                }
+                else -> {
+                    val loaded = ProjectStorage.loadOrCreateDefault(getApplication())
+                    val projects = ProjectStorage.listSavedProjects(getApplication())
+                    history.clear()
+                    _uiState.update {
+                        it.copy(
+                            project = loaded,
+                            savedProjects = projects,
+                            activeFrameIndex = 0,
+                            activeLayerIndex = 0,
+                            brushSize = prefs.defaultBrushSize,
+                            showGrid = prefs.showGridByDefault,
+                            preferences = prefs
+                        )
+                    }
+                    StudioBridge.updateSharedPalette(loaded.palette)
+                    refreshBitmaps()
+                }
+            }
+
+            launch {
+                StudioPreferencesStore.preferences.collect { collectedPrefs ->
+                    _uiState.update { it.copy(preferences = collectedPrefs) }
+                }
+            }
+            launch {
+                StudioBridge.open2DCommand.collect { cmd ->
+                    if (cmd != null && cmd.revision > lastOpen2DRevision) {
+                        lastOpen2DRevision = cmd.revision
+                        when {
+                            cmd.projectId != null -> openSavedProject(cmd.projectId)
+                            cmd.createNewName != null -> createNewProject(cmd.createNewName, cmd.width, cmd.height)
+                        }
                     }
                 }
             }
-        }
-        viewModelScope.launch {
-            StudioBridge.bakedTo2DSeed.collect { seed ->
-                if (seed != null && seed.revision > lastBakedTo2DRevision) {
-                    lastBakedTo2DRevision = seed.revision
-                    importBakedFromBakerSeed(seed)
+            launch {
+                StudioBridge.bakedTo2DSeed.collect { seed ->
+                    if (seed != null && seed.revision > lastBakedTo2DRevision) {
+                        lastBakedTo2DRevision = seed.revision
+                        importBakedFromBakerSeed(seed)
+                    }
                 }
             }
         }

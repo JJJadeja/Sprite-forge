@@ -45,8 +45,6 @@ import com.spriteforge.studio.domain.model.VoxelMaterialPreset
 import com.spriteforge.studio.domain.model.VoxelMaterialPresets
 import com.spriteforge.studio.domain.model.VoxelMaterialProperties
 import com.spriteforge.studio.domain.model.toHexRgbString
-import com.spriteforge.studio.ui.components.HueSlidingBar
-import com.spriteforge.studio.ui.components.ToneSlidingBar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -174,17 +172,6 @@ fun MaterialSettingsPanel(
                     }
                 }
             }
-
-            HueSlidingBar(
-                colorArgb = selectedColorArgb,
-                onColorChange = onPickBrushColor,
-                barHeight = 16.dp
-            )
-            ToneSlidingBar(
-                colorArgb = selectedColorArgb,
-                onColorChange = onPickBrushColor,
-                barHeight = 14.dp
-            )
 
             HorizontalDivider(color = Color(0xFF1E293B))
 

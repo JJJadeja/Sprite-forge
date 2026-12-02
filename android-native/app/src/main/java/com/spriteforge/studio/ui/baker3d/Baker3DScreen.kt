@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Gif
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -180,6 +181,10 @@ fun Baker3DScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        vm.syncFromActive3DProject(force = !state.isCustomExternalGlb, silent = true)
+    }
+
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -195,6 +200,12 @@ fun Baker3DScreen(
                     title = state.modelDisplayName ?: "Sprite Baker",
                     subtitle = "${state.config.directions}-Dir · ${state.config.pixelSize}px · ${state.config.exportFormat.label}$poseSuffix",
                     actions = {
+                        StudioHeaderAction(
+                            icon = Icons.Default.ViewInAr,
+                            contentDescription = "Sync Active 3D Model",
+                            enabled = !state.isBaking,
+                            onClick = { vm.syncFromActive3DProject(force = true) }
+                        )
                         StudioHeaderAction(
                             icon = Icons.Default.Gif,
                             contentDescription = "Export Animated GIF",

@@ -43,6 +43,13 @@ fun StudioNavGraph() {
     val currentRoute = currentBackStackEntry?.destination?.route
     var showExitConfirmDialog by remember { mutableStateOf(false) }
 
+    val homeVm: com.spriteforge.studio.ui.home.HomeHubViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val editor2DVm: com.spriteforge.studio.ui.editor2d.Editor2DViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val model3DVm: com.spriteforge.studio.ui.model3d.ModelEditor3DViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val baker3DVm: com.spriteforge.studio.ui.baker3d.Baker3DViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val tilemapVm: com.spriteforge.studio.ui.tilemap.TilemapViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val fontUiVm: com.spriteforge.studio.ui.uikit.FontUiViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+
     BackHandler(enabled = !showExitConfirmDialog && (currentRoute == null || currentRoute == StudioRoutes.HOME)) {
         showExitConfirmDialog = true
     }
@@ -64,22 +71,22 @@ fun StudioNavGraph() {
         startDestination = StudioRoutes.HOME
     ) {
         composable(StudioRoutes.HOME) {
-            HomeHubScreen(onSwitchMode = switchMode)
+            HomeHubScreen(onSwitchMode = switchMode, vm = homeVm)
         }
         composable(StudioRoutes.EDITOR_2D) {
-            Editor2DScreen(onSwitchMode = switchMode)
+            Editor2DScreen(onSwitchMode = switchMode, vm = editor2DVm)
         }
         composable(StudioRoutes.MODEL_3D) {
-            ModelEditor3DScreen(onSwitchMode = switchMode)
+            ModelEditor3DScreen(onSwitchMode = switchMode, vm = model3DVm)
         }
         composable(StudioRoutes.BAKER_3D) {
-            Baker3DScreen(onSwitchMode = switchMode)
+            Baker3DScreen(onSwitchMode = switchMode, vm = baker3DVm)
         }
         composable(StudioRoutes.TILEMAP) {
-            TilemapScreen(onSwitchMode = switchMode)
+            TilemapScreen(onSwitchMode = switchMode, vm = tilemapVm)
         }
         composable(StudioRoutes.UI_KIT) {
-            FontUiScreen(onSwitchMode = switchMode)
+            FontUiScreen(onSwitchMode = switchMode, vm = fontUiVm)
         }
     }
 
