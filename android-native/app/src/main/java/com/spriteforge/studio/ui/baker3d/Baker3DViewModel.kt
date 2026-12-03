@@ -3,6 +3,7 @@ package com.spriteforge.studio.ui.baker3d
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.spriteforge.studio.data.local.SafBundleExporter
@@ -66,6 +67,7 @@ data class Baker3DUiState(
     val atlasMetadata: SpriteAtlasMetadata? = null,
     val frameDelaysMs: Map<Int, Int> = emptyMap(),
     val selectedInspectorCell: Int? = null,
+    val hasPendingRebake: Boolean = false,
     val message: String? = null
 ) {
     val effectiveBakedSheet: Bitmap?
@@ -169,20 +171,49 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setModelUri(uri: Uri) {
-        val rawName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+        val displayName = resolveUriDisplayName(uri)
         _uiState.update {
             it.copy(
                 modelUri = uri,
                 poseUris = emptyList(),
-                modelDisplayName = rawName ?: "model.glb",
+                modelDisplayName = displayName,
                 isCustomExternalGlb = true,
-                message = "Loaded ${rawName ?: "3D model"}"
+                hasPendingRebake = false,
+                message = "Loaded $displayName"
             )
         }
     }
 
+    private fun resolveUriDisplayName(uri: Uri): String {
+        val queried = runCatching {
+            getApplication<Application>().contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+        val fallback = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+        return queried?.takeIf { it.isNotBlank() }
+            ?: fallback?.takeIf { it.isNotBlank() }
+            ?: "model.glb"
+    }
+
     fun selectPreset(preset: CameraPreset) {
-        _uiState.update { it.copy(config = it.config.copy(cameraPreset = preset)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(cameraPreset = preset),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun selectExportFormat(format: EngineExportFormat) {
@@ -194,6 +225,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = st.config.cameraPreset.next()
             st.copy(
                 config = st.config.copy(cameraPreset = next),
+                hasPendingRebake = st.bakedSheet != null,
                 message = "Orthographic Camera: ${next.label}"
             )
         }
@@ -207,11 +239,21 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     fun setDirections(count: Int) {
-        _uiState.update { it.copy(config = it.config.copy(directions = count)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(directions = count),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun setPixelSize(size: Int) {
-        _uiState.update { it.copy(config = it.config.copy(pixelSize = size)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(pixelSize = size),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun toggleOutline() {
@@ -224,7 +266,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 st.config.outlineMode
             }
-            st.copy(config = st.config.copy(addOutline = nextAdd, outlineMode = nextMode))
+            st.copy(
+                config = st.config.copy(addOutline = nextAdd, outlineMode = nextMode),
+                hasPendingRebake = st.bakedSheet != null
+            )
         }
     }
 
@@ -234,17 +279,28 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                 config = it.config.copy(
                     outlineMode = mode,
                     addOutline = mode != OutlineShaderMode.OFF
-                )
+                ),
+                hasPendingRebake = it.bakedSheet != null
             )
         }
     }
 
     fun selectDitherPattern(pattern: BayerPattern) {
-        _uiState.update { it.copy(config = it.config.copy(ditherPattern = pattern)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(ditherPattern = pattern),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun setDitherStrength(strength: Float) {
-        _uiState.update { it.copy(config = it.config.copy(ditherStrength = strength.coerceIn(0f, 1f))) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(ditherStrength = strength.coerceIn(0f, 1f)),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun togglePaletteLocked() {
@@ -252,33 +308,64 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = !st.config.paletteLocked
             st.copy(
                 config = st.config.copy(paletteLocked = next),
+                hasPendingRebake = st.bakedSheet != null,
                 message = if (next) "Palette-Locked quantization On" else "Free color quantization (5-bit)"
             )
         }
     }
 
     fun toggleRimLight() {
-        _uiState.update { it.copy(config = it.config.copy(enableRimLight = !it.config.enableRimLight)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(enableRimLight = !it.config.enableRimLight),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun setKeyLightAngleDeg(deg: Float) {
-        _uiState.update { it.copy(config = it.config.copy(keyLightAngleDeg = deg.coerceIn(-180f, 180f))) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(keyLightAngleDeg = deg.coerceIn(-180f, 180f)),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun setKeyLightElevationDeg(deg: Float) {
-        _uiState.update { it.copy(config = it.config.copy(keyLightElevationDeg = deg.coerceIn(20f, 85f))) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(keyLightElevationDeg = deg.coerceIn(20f, 85f)),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun selectRimLightColor(colorHex: Long) {
-        _uiState.update { it.copy(config = it.config.copy(rimLightColorHex = colorHex)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(rimLightColorHex = colorHex),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun toggleSecondaryRim() {
-        _uiState.update { it.copy(config = it.config.copy(secondaryRimEnabled = !it.config.secondaryRimEnabled)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(secondaryRimEnabled = !it.config.secondaryRimEnabled),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun selectSecondaryRimColor(colorHex: Long) {
-        _uiState.update { it.copy(config = it.config.copy(secondaryRimColorHex = colorHex)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(secondaryRimColorHex = colorHex),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun toggleIncludeNormalMapInZip() {
@@ -331,6 +418,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = !st.config.anchorBottomCenter
             st.copy(
                 config = st.config.copy(anchorBottomCenter = next),
+                hasPendingRebake = st.bakedSheet != null,
                 message = if (next) "Bottom-Center Anchor Lock enabled" else "Bottom-Center Anchor Lock disabled"
             )
         }
@@ -341,6 +429,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = !st.config.enableEmissiveBloom
             st.copy(
                 config = st.config.copy(enableEmissiveBloom = next),
+                hasPendingRebake = st.bakedSheet != null,
                 message = if (next) "Emissive Pixel Bloom enabled" else "Emissive Pixel Bloom disabled"
             )
         }
@@ -348,7 +437,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setBloomIntensity(intensity: Float) {
         _uiState.update {
-            it.copy(config = it.config.copy(bloomIntensity = intensity.coerceIn(0.1f, 1.0f)))
+            it.copy(
+                config = it.config.copy(bloomIntensity = intensity.coerceIn(0.1f, 1.0f)),
+                hasPendingRebake = it.bakedSheet != null
+            )
         }
     }
 
@@ -385,11 +477,21 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleAmbientOcclusion() {
-        _uiState.update { it.copy(config = it.config.copy(enableAmbientOcclusion = !it.config.enableAmbientOcclusion)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(enableAmbientOcclusion = !it.config.enableAmbientOcclusion),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun toggleFloorShadow() {
-        _uiState.update { it.copy(config = it.config.copy(enableFloorShadow = !it.config.enableFloorShadow)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(enableFloorShadow = !it.config.enableFloorShadow),
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun applyExportProfile(profile: EngineExportProfile) {
@@ -400,6 +502,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                     directions = profile.directions,
                     pixelSize = profile.pixelSize
                 ),
+                hasPendingRebake = it.bakedSheet != null,
                 message = "Applied ${profile.label} profile (${profile.directions}-Dir · ${profile.pixelSize}px)"
             )
         }
@@ -407,7 +510,13 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectPalette(retro: RetroPalette) {
         val nextSelected = retro.colors.firstOrNull()?.normalizedVoxelColor() ?: _uiState.value.selectedMaterialColor
-        _uiState.update { it.copy(palette = retro.colors, selectedMaterialColor = nextSelected) }
+        _uiState.update {
+            it.copy(
+                palette = retro.colors,
+                selectedMaterialColor = nextSelected,
+                hasPendingRebake = it.bakedSheet != null
+            )
+        }
     }
 
     fun selectMaterialColor(colorArgb: Int) {
@@ -427,7 +536,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = cur.copy(metallic = metallic).clamped()
             val updated = st.config.voxelMaterials + (norm to next)
             StudioBridge.updateSharedMaterials(updated)
-            st.copy(config = st.config.copy(voxelMaterials = updated))
+            st.copy(
+                config = st.config.copy(voxelMaterials = updated),
+                hasPendingRebake = st.bakedSheet != null
+            )
         }
     }
 
@@ -438,7 +550,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = cur.copy(roughness = roughness).clamped()
             val updated = st.config.voxelMaterials + (norm to next)
             StudioBridge.updateSharedMaterials(updated)
-            st.copy(config = st.config.copy(voxelMaterials = updated))
+            st.copy(
+                config = st.config.copy(voxelMaterials = updated),
+                hasPendingRebake = st.bakedSheet != null
+            )
         }
     }
 
@@ -449,7 +564,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = cur.copy(emissive = emissive).clamped()
             val updated = st.config.voxelMaterials + (norm to next)
             StudioBridge.updateSharedMaterials(updated)
-            st.copy(config = st.config.copy(voxelMaterials = updated))
+            st.copy(
+                config = st.config.copy(voxelMaterials = updated),
+                hasPendingRebake = st.bakedSheet != null
+            )
         }
     }
 
@@ -460,7 +578,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val next = cur.copy(noise = noise).clamped()
             val updated = st.config.voxelMaterials + (norm to next)
             StudioBridge.updateSharedMaterials(updated)
-            st.copy(config = st.config.copy(voxelMaterials = updated))
+            st.copy(
+                config = st.config.copy(voxelMaterials = updated),
+                hasPendingRebake = st.bakedSheet != null
+            )
         }
     }
 
@@ -471,6 +592,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             StudioBridge.updateSharedMaterials(updated)
             st.copy(
                 config = st.config.copy(voxelMaterials = updated),
+                hasPendingRebake = st.bakedSheet != null,
                 message = "${norm.toHexRgbString()} set to ${preset.label}"
             )
         }
@@ -481,7 +603,10 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             val norm = st.selectedMaterialColor.normalizedVoxelColor()
             val updated = st.config.voxelMaterials - norm
             StudioBridge.updateSharedMaterials(updated)
-            st.copy(config = st.config.copy(voxelMaterials = updated))
+            st.copy(
+                config = st.config.copy(voxelMaterials = updated),
+                hasPendingRebake = st.bakedSheet != null
+            )
         }
     }
 
@@ -490,6 +615,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { st ->
             st.copy(
                 config = st.config.copy(voxelMaterials = emptyMap()),
+                hasPendingRebake = st.bakedSheet != null,
                 message = "Cleared custom voxel color materials"
             )
         }
@@ -533,6 +659,14 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                             columns = cols
                         )
                     }
+                }
+                val hasPixels = withContext(Dispatchers.Default) {
+                    hasAnyOpaquePixels(packed.first)
+                }
+                if (!hasPixels) {
+                    frames.forEach { it.bitmap.recycle() }
+                    packed.first.recycle()
+                    error("Bake produced blank frames — try another camera preset or check .glb mesh bounds")
                 }
                 val heroFramesPixels = withContext(Dispatchers.Default) {
                     frames.map { f ->
@@ -603,6 +737,7 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                         atlasMetadata = meta,
                         frameDelaysMs = initialDelays,
                         selectedInspectorCell = if (meta.frames.isNotEmpty()) 0 else null,
+                        hasPendingRebake = false,
                         message = "Baked ${meta.frames.size} sprite frames + _n/_e maps"
                     )
                 }
@@ -612,6 +747,19 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun hasAnyOpaquePixels(bmp: Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in row.indices) {
+                if (android.graphics.Color.alpha(row[x]) >= 16) return true
+            }
+        }
+        return false
     }
 
     fun selectInspectorCell(cellIndex: Int?) {
@@ -754,7 +902,6 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
             directions = st.config.directions,
             palette = st.palette
         )
-        _uiState.update { it.copy(message = "Sent ${frameBuffers.size} frames to 2D Studio") }
         return true
     }
 

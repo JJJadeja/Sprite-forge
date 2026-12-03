@@ -90,12 +90,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 private enum class BakerPreviewMode(val label: String) {
-    TURNAROUND("Turnaround"),
+    TURNAROUND("Spin"),
     DPAD_TESTER("8-Way"),
     FULL_ATLAS("Atlas"),
     CELL_GRID("Cells"),
-    NORMALS("Normals"),
-    EMISSIVE("Emissive")
+    NORMALS("Norm"),
+    EMISSIVE("Glow")
 }
 
 private enum class BakerControlTab(val label: String) {
@@ -282,7 +282,8 @@ fun Baker3DScreen(
                                     fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) Color(0xFF020617) else Color(0xFFCBD5E1),
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -608,14 +609,20 @@ fun Baker3DScreen(
                         onClick = vm::bakeSpriteSheet,
                         enabled = state.modelUri != null && !state.isBaking,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0EA5E9),
+                            containerColor = if (state.hasPendingRebake) Color(0xFFF59E0B) else Color(0xFF0EA5E9),
                             contentColor = Color(0xFF020617)
                         ),
                         contentPadding = btnPad,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Text(" Bake", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text(
+                            text = if (state.hasPendingRebake) " Re-bake" else " Bake",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
 
                     OutlinedButton(
@@ -670,7 +677,8 @@ fun Baker3DScreen(
                             fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -784,6 +792,9 @@ fun Baker3DScreen(
                     }
 
                     BakerControlTab.FX_LIGHT -> {
+                        if (state.hasPendingRebake) {
+                            PendingRebakeBanner(onRebake = vm::bakeSpriteSheet)
+                        }
                         Surface(
                             color = Color(0xFF0F172A),
                             shape = RoundedCornerShape(14.dp),
@@ -1069,6 +1080,10 @@ fun Baker3DScreen(
                             }
                         }
 
+                        if (state.hasPendingRebake) {
+                            PendingRebakeBanner(onRebake = vm::bakeSpriteSheet)
+                        }
+
                         MaterialSettingsPanel(
                             selectedColorArgb = state.selectedMaterialColor,
                             properties = state.config.voxelMaterials.materialFor(state.selectedMaterialColor),
@@ -1165,6 +1180,39 @@ fun Baker3DScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingRebakeBanner(onRebake: () -> Unit) {
+    Surface(
+        color = Color(0xFF1E1B0E),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Changes apply to sheet on next Bake",
+                fontSize = 11.sp,
+                color = Color(0xFFFCD34D),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = onRebake,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.height(28.dp)
+            ) {
+                Text("Re-bake", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
             }
         }
     }

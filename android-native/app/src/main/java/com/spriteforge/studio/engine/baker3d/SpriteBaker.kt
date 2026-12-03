@@ -3,6 +3,7 @@ package com.spriteforge.studio.engine.baker3d
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -14,9 +15,11 @@ import android.os.Process
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
+import com.google.android.filament.SwapChainFlags
 import com.google.android.filament.Texture
 import com.google.android.filament.View
 import com.google.android.filament.Viewport
@@ -27,7 +30,9 @@ import io.github.sceneview.node.ModelNode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -165,8 +170,11 @@ class SpriteBaker(private val context: Context) {
         val capturedFrames = RenderWorker(workerCounter.incrementAndGet()).use { worker ->
             withContext(worker.dispatcher) {
                 val engine = Engine.create()
-                val imageReader = ImageReader.newInstance(tileSize, tileSize, PixelFormat.RGBA_8888, 2)
-                val swapChain = engine.createSwapChain(imageReader.surface)
+                val imageReader = ImageReader.newInstance(tileSize, tileSize, PixelFormat.RGBA_8888, 3)
+                val swapChain = engine.createSwapChain(
+                    imageReader.surface,
+                    SwapChainFlags.CONFIG_TRANSPARENT or SwapChainFlags.CONFIG_READABLE
+                )
                 val renderer = engine.createRenderer()
                 val scene = engine.createScene()
                 val view = engine.createView()
@@ -186,6 +194,13 @@ class SpriteBaker(private val context: Context) {
                     centerOrigin = Position(0f, 0f, 0f)
                 )
                 scene.addEntities(modelInstance.entities)
+                scene.skybox = null
+
+                val indirectLight = IndirectLight.Builder()
+                    .irradiance(1, floatArrayOf(0.82f, 0.85f, 0.90f))
+                    .intensity(38_000f)
+                    .build(engine)
+                scene.indirectLight = indirectLight
 
                 val cameraNode = CameraNode(engine)
                 cameraNode.camera.setProjection(
@@ -202,7 +217,7 @@ class SpriteBaker(private val context: Context) {
                 val keyLight = EntityManager.get().create()
                 LightManager.Builder(LightManager.Type.DIRECTIONAL)
                     .color(1f, 0.98f, 0.95f)
-                    .intensity(100_000f)
+                    .intensity(105_000f)
                     .direction(-0.4f, -1.0f, -0.5f)
                     .castShadows(false)
                     .build(engine, keyLight)
@@ -211,7 +226,7 @@ class SpriteBaker(private val context: Context) {
                 val fillLight = EntityManager.get().create()
                 LightManager.Builder(LightManager.Type.DIRECTIONAL)
                     .color(0.75f, 0.85f, 1.0f)
-                    .intensity(45_000f)
+                    .intensity(48_000f)
                     .direction(0.6f, 0.2f, 0.7f)
                     .castShadows(false)
                     .build(engine, fillLight)
@@ -221,13 +236,42 @@ class SpriteBaker(private val context: Context) {
                 view.camera = cameraNode.camera
                 view.viewport = Viewport(0, 0, tileSize, tileSize)
                 view.blendMode = View.BlendMode.TRANSLUCENT
+                view.isPostProcessingEnabled = false
+                view.isShadowingEnabled = false
 
                 val frames = ArrayList<Bitmap>(directions)
                 val cameraDistance = preset.cameraDistance
                 val pitchRad = Math.toRadians(pitchDegrees)
                 val isNearVertical = kotlin.math.abs(pitchDegrees) >= 88.0
+                var frameTimeNs = System.nanoTime()
+                fun nextFrameTimeNs(): Long {
+                    frameTimeNs = maxOf(System.nanoTime(), frameTimeNs + 16_666_667L)
+                    return frameTimeNs
+                }
 
                 try {
+                    val warmYawRad = Math.toRadians(preset.yawOffsetDegrees)
+                    cameraNode.camera.lookAt(
+                        cameraDistance * cos(pitchRad) * sin(warmYawRad),
+                        cameraDistance * sin(pitchRad),
+                        cameraDistance * cos(pitchRad) * cos(warmYawRad),
+                        0.0, 0.0, 0.0,
+                        if (isNearVertical) -sin(warmYawRad) else 0.0,
+                        if (isNearVertical) 0.0 else 1.0,
+                        if (isNearVertical) -cos(warmYawRad) else 0.0
+                    )
+                    repeat(2) {
+                        if (renderer.beginFrame(swapChain, nextFrameTimeNs())) {
+                            renderer.render(view)
+                            renderer.endFrame()
+                            engine.flushAndWait()
+                            drainImageReader(imageReader)
+                            return@repeat
+                        }
+                        drainImageReader(imageReader)
+                        delay(16L)
+                    }
+
                     for (dir in 0 until directions) {
                         val angleDeg = (dir * 45f) + preset.yawOffsetDegrees.toFloat()
                         val yawRad = Math.toRadians(angleDeg.toDouble())
@@ -251,8 +295,10 @@ class SpriteBaker(private val context: Context) {
                             renderer = renderer,
                             swapChain = swapChain,
                             view = view,
+                            imageReader = imageReader,
                             size = tileSize,
-                            handler = worker.handler
+                            handler = worker.handler,
+                            nextFrameTimeNs = ::nextFrameTimeNs
                         )
                         frames.add(frameBmp)
                         onDirectionProgress?.invoke(dir + 1, directions)
@@ -262,6 +308,8 @@ class SpriteBaker(private val context: Context) {
                     modelNode.destroy()
                     modelLoader.destroy()
                     cameraNode.destroy()
+                    scene.indirectLight = null
+                    engine.destroyIndirectLight(indirectLight)
                     scene.removeEntity(keyLight)
                     scene.removeEntity(fillLight)
                     engine.destroyEntity(keyLight)
@@ -341,38 +389,130 @@ class SpriteBaker(private val context: Context) {
         renderer: Renderer,
         swapChain: SwapChain,
         view: View,
+        imageReader: ImageReader,
         size: Int,
-        handler: Handler
+        handler: Handler,
+        nextFrameTimeNs: () -> Long
     ): Bitmap {
+        var begun = false
+        for (attempt in 0 until 16) {
+            if (renderer.beginFrame(swapChain, nextFrameTimeNs())) {
+                begun = true
+                break
+            }
+            drainImageReader(imageReader)
+            delay(16L)
+        }
+        if (!begun) {
+            return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        }
+
         val deferred = CompletableDeferred<Bitmap>()
         val buffer = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder())
-
-        if (renderer.beginFrame(swapChain, System.nanoTime())) {
-            renderer.render(view)
-            val descriptor = Texture.PixelBufferDescriptor(
-                buffer,
-                Texture.Format.RGBA,
-                Texture.Type.UBYTE,
-                1,
-                0,
-                0,
-                0,
-                handler
-            ) {
-                buffer.rewind()
-                val raw = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                raw.copyPixelsFromBuffer(buffer)
-                val flip = Matrix().apply { preScale(1f, -1f) }
-                val upright = Bitmap.createBitmap(raw, 0, 0, size, size, flip, false)
-                raw.recycle()
-                deferred.complete(upright)
-            }
-            renderer.readPixels(0, 0, size, size, descriptor)
-            renderer.endFrame()
-            engine.flushAndWait()
-        } else {
-            deferred.complete(Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888))
+        renderer.render(view)
+        val descriptor = Texture.PixelBufferDescriptor(
+            buffer,
+            Texture.Format.RGBA,
+            Texture.Type.UBYTE,
+            1,
+            0,
+            0,
+            0,
+            handler
+        ) {
+            buffer.rewind()
+            val raw = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            raw.copyPixelsFromBuffer(buffer)
+            val flip = Matrix().apply { preScale(1f, -1f) }
+            val upright = Bitmap.createBitmap(raw, 0, 0, size, size, flip, false)
+            raw.recycle()
+            deferred.complete(upright)
         }
-        return deferred.await()
+        renderer.readPixels(0, 0, size, size, descriptor)
+        renderer.endFrame()
+        engine.flushAndWait()
+
+        val readPixelsBmp = withTimeoutOrNull(2500L) { deferred.await() }
+        val readerFallbackBmp = acquireBitmapFromImageReader(imageReader, size)
+
+        return if (readPixelsBmp != null && hasVisiblePixels(readPixelsBmp)) {
+            readerFallbackBmp?.recycle()
+            readPixelsBmp
+        } else if (readerFallbackBmp != null && hasVisiblePixels(readerFallbackBmp)) {
+            readPixelsBmp?.recycle()
+            readerFallbackBmp
+        } else {
+            readerFallbackBmp?.recycle()
+            readPixelsBmp ?: Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    private fun drainImageReader(imageReader: ImageReader) {
+        runCatching {
+            while (true) {
+                val img = imageReader.acquireNextImage() ?: break
+                img.close()
+            }
+        }
+    }
+
+    private fun acquireBitmapFromImageReader(imageReader: ImageReader, expectedSize: Int): Bitmap? =
+        runCatching {
+            val image = imageReader.acquireLatestImage() ?: return null
+            try {
+                val plane = image.planes.firstOrNull() ?: return null
+                val width = image.width.coerceAtLeast(1)
+                val height = image.height.coerceAtLeast(1)
+                val rowStride = plane.rowStride
+                val pixelStride = plane.pixelStride.coerceAtLeast(4)
+                val buf = plane.buffer
+                buf.rewind()
+
+                val pixels = IntArray(width * height)
+                val rowBytes = ByteArray(rowStride)
+                for (y in 0 until height) {
+                    val remaining = buf.remaining()
+                    if (remaining <= 0) break
+                    val toRead = minOf(rowStride, remaining)
+                    buf.get(rowBytes, 0, toRead)
+                    val rowOffset = y * width
+                    for (x in 0 until width) {
+                        val bIdx = x * pixelStride
+                        if (bIdx + 3 < toRead) {
+                            val r = rowBytes[bIdx].toInt() and 0xFF
+                            val g = rowBytes[bIdx + 1].toInt() and 0xFF
+                            val b = rowBytes[bIdx + 2].toInt() and 0xFF
+                            val a = rowBytes[bIdx + 3].toInt() and 0xFF
+                            pixels[rowOffset + x] = Color.argb(a, r, g, b)
+                        }
+                    }
+                }
+                val bmp = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+                if (width == expectedSize && height == expectedSize) {
+                    bmp
+                } else {
+                    Bitmap.createScaledBitmap(bmp, expectedSize, expectedSize, false).also {
+                        bmp.recycle()
+                    }
+                }
+            } finally {
+                image.close()
+            }
+        }.getOrNull()
+
+    private fun hasVisiblePixels(bmp: Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        val row = IntArray(w)
+        val stepY = (h / 32).coerceAtLeast(1)
+        var y = 0
+        while (y < h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in row.indices) {
+                if (Color.alpha(row[x]) >= 16) return true
+            }
+            y += stepY
+        }
+        return false
     }
 }
