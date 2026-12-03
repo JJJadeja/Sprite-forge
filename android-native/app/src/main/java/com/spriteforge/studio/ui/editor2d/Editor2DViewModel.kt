@@ -48,6 +48,8 @@ import com.spriteforge.studio.domain.model.SymmetryAxis
 import com.spriteforge.studio.engine.audio.ChiptuneSfxEngine
 import com.spriteforge.studio.engine.audio.ChiptuneSfxPreset
 import com.spriteforge.studio.engine.baker3d.SpriteSheetPacker
+import com.spriteforge.studio.engine.canvas2d.AutoShadeEngine
+import com.spriteforge.studio.engine.canvas2d.AutoShadeLightAngle
 import com.spriteforge.studio.engine.canvas2d.DestructibleShatterEngine
 import com.spriteforge.studio.engine.canvas2d.FactionColorGene
 import com.spriteforge.studio.engine.canvas2d.FingerPathChoreographer
@@ -56,6 +58,8 @@ import com.spriteforge.studio.engine.canvas2d.GearWeaponPreset
 import com.spriteforge.studio.engine.canvas2d.OnionSkinGhost
 import com.spriteforge.studio.engine.canvas2d.OnionSkinRenderer
 import com.spriteforge.studio.engine.canvas2d.OnionSkinSettings
+import com.spriteforge.studio.engine.canvas2d.PhotoToPixelConfig
+import com.spriteforge.studio.engine.canvas2d.PhotoToPixelEngine
 import com.spriteforge.studio.engine.canvas2d.PixelClipboard
 import com.spriteforge.studio.engine.canvas2d.PixelRasterizer
 import com.spriteforge.studio.engine.canvas2d.PixelSelectionRect
@@ -73,6 +77,7 @@ import com.spriteforge.studio.engine.filters.cycleBayerPattern
 import com.spriteforge.studio.engine.filters.intensityToSpread
 import com.spriteforge.studio.engine.filters.prepareDitheredLayerExport
 import com.spriteforge.studio.engine.model3d.DepthSculptProfile
+import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -612,6 +617,145 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             _uiState.update { it.copy(statusBanner = "Snapped ${deltas.size} px to active palette") }
         } else {
             _uiState.update { it.copy(statusBanner = "Pixels already match active palette") }
+        }
+    }
+
+    fun applyAutoShade(
+        lightAngle: AutoShadeLightAngle = AutoShadeLightAngle.TOP_LEFT,
+        intensity: Float = 0.65f,
+        addRimHighlight: Boolean = true,
+        ditherTransition: Boolean = true,
+        lockToPalette: Boolean = true
+    ) {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val layer = st.project.frames.getOrNull(st.activeFrameIndex)?.layers?.getOrNull(st.activeLayerIndex) ?: return
+        val deltas = AutoShadeEngine.generateAutoShadeDeltas(
+            pixels = layer.pixels,
+            width = st.project.width,
+            height = st.project.height,
+            lightAngle = lightAngle,
+            intensity = intensity,
+            addRimHighlight = addRimHighlight,
+            ditherTransition = ditherTransition,
+            palette = st.project.palette,
+            lockToPalette = lockToPalette,
+            region = st.selectionRect
+        )
+        if (deltas.isNotEmpty()) {
+            for (d in deltas) {
+                layer.pixels[d.index] = d.newColor
+            }
+            history.push(PixelStrokeCommand(st.activeFrameIndex, st.activeLayerIndex, deltas))
+            refreshBitmaps()
+            scheduleAutoSave()
+            _uiState.update {
+                it.copy(statusBanner = "Auto-Shaded ${deltas.size} px (${lightAngle.label})")
+            }
+        } else {
+            _uiState.update { it.copy(statusBanner = "Paint opaque sprite pixels first to auto-shade") }
+        }
+    }
+
+    fun forgeSpriteFromPrompt(
+        prompt: String,
+        variationSeed: Int = 0,
+        replaceLayer: Boolean = false
+    ) {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val layer = st.project.frames.getOrNull(st.activeFrameIndex)?.layers?.getOrNull(st.activeLayerIndex) ?: return
+        val w = st.project.width
+        val h = st.project.height
+        val forged = OfflinePromptForgeEngine.forgeFromPrompt(prompt, variationSeed)
+        val spritePixels = OfflinePromptForgeEngine.projectVoxelsTo2DSprite(forged, w, h)
+
+        val deltas = ArrayList<PixelDelta>(w * h / 2)
+        for (i in layer.pixels.indices) {
+            val incoming = spritePixels[i]
+            val target = if (replaceLayer) incoming else if (((incoming ushr 24) and 0xFF) >= 16) incoming else layer.pixels[i]
+            if (layer.pixels[i] != target) {
+                deltas.add(PixelDelta(i, layer.pixels[i], target))
+                layer.pixels[i] = target
+            }
+        }
+        if (deltas.isNotEmpty()) {
+            history.push(PixelStrokeCommand(st.activeFrameIndex, st.activeLayerIndex, deltas))
+        }
+        val mergedPalette = (forged.palette + st.project.palette).distinct().take(48)
+        StudioBridge.updateSharedPalette(mergedPalette)
+        _uiState.update { cur ->
+            cur.copy(
+                project = cur.project.copy(palette = mergedPalette),
+                activeColor = forged.palette.firstOrNull() ?: cur.activeColor,
+                statusBanner = "Forged 2D ${forged.title} (${deltas.size} px)"
+            )
+        }
+        refreshBitmaps()
+        scheduleAutoSave()
+    }
+
+    fun convertPhotoUriToPixelLayer(
+        uri: Uri,
+        config: PhotoToPixelConfig,
+        replaceLayer: Boolean = true
+    ) {
+        commitFloatingSelection()
+        val st0 = _uiState.value
+        val targetFrameIdx = st0.activeFrameIndex
+        val targetLayerIdx = st0.activeLayerIndex
+        val w = st0.project.width
+        val h = st0.project.height
+        val resolvedConfig = config.copy(targetWidth = w, targetHeight = h)
+
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    PhotoToPixelEngine.decodeAndConvertFromUri(
+                        context = getApplication(),
+                        uri = uri,
+                        activePalette = _uiState.value.project.palette,
+                        config = resolvedConfig
+                    )
+                }
+            }.onSuccess { result ->
+                val st = _uiState.value
+                val layer = st.project.frames.getOrNull(targetFrameIdx)?.layers?.getOrNull(targetLayerIdx)
+                    ?: return@onSuccess
+                if (layer.pixels.size != result.pixels.size) return@onSuccess
+
+                val deltas = ArrayList<PixelDelta>(result.pixels.size / 2)
+                for (i in layer.pixels.indices) {
+                    val incoming = result.pixels[i]
+                    val target = if (replaceLayer) incoming else if (((incoming ushr 24) and 0xFF) >= 16) incoming else layer.pixels[i]
+                    if (layer.pixels[i] != target) {
+                        deltas.add(PixelDelta(i, layer.pixels[i], target))
+                        layer.pixels[i] = target
+                    }
+                }
+                if (deltas.isNotEmpty()) {
+                    history.push(PixelStrokeCommand(targetFrameIdx, targetLayerIdx, deltas))
+                }
+                val nextPalette = if (!resolvedConfig.lockToActivePalette && result.extractedPalette.isNotEmpty()) {
+                    (result.extractedPalette + st.project.palette).distinct().take(48).also {
+                        StudioBridge.updateSharedPalette(it)
+                    }
+                } else {
+                    st.project.palette
+                }
+                _uiState.update { cur ->
+                    cur.copy(
+                        project = cur.project.copy(palette = nextPalette),
+                        statusBanner = "${resolvedConfig.mode.label}: converted ${w}×$h sprite (${deltas.size} px)"
+                    )
+                }
+                refreshBitmaps()
+                scheduleAutoSave()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(statusBanner = err.message ?: "Could not convert image to pixel art")
+                }
+            }
         }
     }
 

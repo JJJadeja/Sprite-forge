@@ -158,14 +158,18 @@ import com.spriteforge.studio.domain.model.ShadeDirection
 import com.spriteforge.studio.domain.model.SpriteExportScale
 import com.spriteforge.studio.domain.model.SymmetryAxis
 import com.spriteforge.studio.engine.audio.ChiptuneSfxPreset
+import com.spriteforge.studio.engine.canvas2d.AutoShadeLightAngle
 import com.spriteforge.studio.engine.canvas2d.FactionColorGene
 import com.spriteforge.studio.engine.canvas2d.GearHeadPreset
 import com.spriteforge.studio.engine.canvas2d.GearWeaponPreset
+import com.spriteforge.studio.engine.canvas2d.PhotoPixelMode
+import com.spriteforge.studio.engine.canvas2d.PhotoToPixelConfig
 import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
 import com.spriteforge.studio.engine.canvas2d.ShatterStyle
 import com.spriteforge.studio.engine.canvas2d.SmearDirection
 import com.spriteforge.studio.engine.model3d.DepthSculptProfile
+import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.ui.components.HueSlidingBar
 import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
 import com.spriteforge.studio.ui.components.ToneSlidingBar
@@ -221,6 +225,10 @@ fun Editor2DScreen(
     var sculptSymmetricZ by remember { mutableStateOf(true) }
     var showFingerPuppetDialog by remember { mutableStateOf(false) }
     var puppetAppendMode by remember { mutableStateOf(true) }
+    var showPhotoPixelDialog by remember { mutableStateOf(false) }
+    var selectedPhotoConfig by remember { mutableStateOf(PhotoToPixelConfig()) }
+    var photoReplaceLayer by remember { mutableStateOf(true) }
+    var showPromptForge2DDialog by remember { mutableStateOf(false) }
 
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -274,6 +282,14 @@ fun Editor2DScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) vm.loadSpriteSheetForSlicing(uri)
+    }
+
+    val photoToPixelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.convertPhotoUriToPixelLayer(uri, selectedPhotoConfig, replaceLayer = photoReplaceLayer)
+        }
     }
 
     LaunchedEffect(state.statusBanner) {
@@ -429,6 +445,14 @@ fun Editor2DScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         importSpriteSheetLauncher.launch(arrayOf("image/*"))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Photo / Sketch to Pixel") },
+                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPhotoPixelDialog = true
                                     }
                                 )
                                 DropdownMenuItem(
@@ -2492,10 +2516,17 @@ fun Editor2DScreen(
     }
 
     if (showCleanupFxSheet) {
+        var shadeAngle by remember { mutableStateOf(AutoShadeLightAngle.TOP_LEFT) }
+        var shadeIntensity by remember { mutableStateOf(0.65f) }
+        var shadeRim by remember { mutableStateOf(true) }
+        var shadeDither by remember { mutableStateOf(true) }
+        var shadeLockPalette by remember { mutableStateOf(true) }
+
         ModalBottomSheet(onDismissRequest = { showCleanupFxSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -2506,6 +2537,69 @@ fun Editor2DScreen(
                     fontSize = 11.sp,
                     color = Color(0xFF94A3B8)
                 )
+
+                Text("1-Tap 2.5D Auto-Shade & Rim Light", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AutoShadeLightAngle.entries.forEach { angle ->
+                        FilterChip(
+                            selected = shadeAngle == angle,
+                            onClick = { shadeAngle = angle },
+                            label = { Text(angle.label, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Shading Strength", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                    Text("${(shadeIntensity * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF38BDF8))
+                }
+                Slider(
+                    value = shadeIntensity,
+                    onValueChange = { shadeIntensity = it },
+                    valueRange = 0.25f..1.0f
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = shadeRim,
+                        onClick = { shadeRim = !shadeRim },
+                        label = { Text("Rim Highlight", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = shadeDither,
+                        onClick = { shadeDither = !shadeDither },
+                        label = { Text("2×2 Dither", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = shadeLockPalette,
+                        onClick = { shadeLockPalette = !shadeLockPalette },
+                        label = { Text("Snap Palette", fontSize = 10.sp) }
+                    )
+                }
+                Button(
+                    onClick = {
+                        vm.applyAutoShade(
+                            lightAngle = shadeAngle,
+                            intensity = shadeIntensity,
+                            addRimHighlight = shadeRim,
+                            ditherTransition = shadeDither,
+                            lockToPalette = shadeLockPalette
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Auto-Shade Sprite (${shadeAngle.label})", fontSize = 12.sp)
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
 
                 Text("Auto-Outline Modes", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
                 Row(
@@ -3244,10 +3338,37 @@ fun Editor2DScreen(
                     )
                 }
                 Text(
-                    text = "Generate tagged multi-frame motions from F${state.activeFrameIndex + 1} or looping pixel VFX overlays.",
+                    text = "Offline Prompt Forge, Photo/Sketch converter, tagged motions & VFX overlays.",
                     fontSize = 11.sp,
                     color = Color(0xFF94A3B8)
                 )
+
+                Text("Offline Smart Generators (0 MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            showProceduralGenSheet = false
+                            showPromptForge2DDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Prompt → Sprite", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showProceduralGenSheet = false
+                            showPhotoPixelDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Photo / Sketch", fontSize = 11.sp)
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
 
                 Text("Character Motion from Active Frame", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
                 FlowRow(
@@ -3937,6 +4058,184 @@ fun Editor2DScreen(
                     }
                 ) {
                     Text("Choreograph")
+                }
+            }
+        )
+    }
+
+    if (showPhotoPixelDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoPixelDialog = false },
+            title = { Text("Photo / Paper-Sketch to Pixel", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        PhotoPixelMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = selectedPhotoConfig.mode == mode,
+                                onClick = { selectedPhotoConfig = selectedPhotoConfig.copy(mode = mode) },
+                                label = { Text(mode.label, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = selectedPhotoConfig.mode.hint,
+                        fontSize = 11.sp,
+                        color = Color(0xFF38BDF8)
+                    )
+                    if (selectedPhotoConfig.mode != PhotoPixelMode.SKETCH_LINEART) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("2×2 Bayer Dither", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                            Text(
+                                "${(selectedPhotoConfig.ditherStrength * 100).roundToInt()}%",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
+                        Slider(
+                            value = selectedPhotoConfig.ditherStrength,
+                            onValueChange = { selectedPhotoConfig = selectedPhotoConfig.copy(ditherStrength = it) },
+                            valueRange = 0f..0.60f
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedPhotoConfig.lockToActivePalette,
+                            onClick = {
+                                selectedPhotoConfig = selectedPhotoConfig.copy(
+                                    lockToActivePalette = !selectedPhotoConfig.lockToActivePalette
+                                )
+                            },
+                            label = { Text("Lock Active Palette", fontSize = 10.sp) }
+                        )
+                        if (selectedPhotoConfig.mode == PhotoPixelMode.PHOTO_SPRITE) {
+                            FilterChip(
+                                selected = selectedPhotoConfig.addChromaticOutline,
+                                onClick = {
+                                    selectedPhotoConfig = selectedPhotoConfig.copy(
+                                        addChromaticOutline = !selectedPhotoConfig.addChromaticOutline
+                                    )
+                                },
+                                label = { Text("Chromatic Outline", fontSize = 10.sp) }
+                            )
+                        }
+                        FilterChip(
+                            selected = photoReplaceLayer,
+                            onClick = { photoReplaceLayer = !photoReplaceLayer },
+                            label = { Text(if (photoReplaceLayer) "Replace Layer" else "Overlay", fontSize = 10.sp) }
+                        )
+                    }
+                    Text(
+                        text = "Outputs crisp ${state.project.width}×${state.project.height}px directly onto the active layer (Undoable).",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPhotoPixelDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPhotoPixelDialog = false
+                        photoToPixelLauncher.launch(arrayOf("image/*"))
+                    }
+                ) {
+                    Text("Pick Photo / Sketch")
+                }
+            }
+        )
+    }
+
+    if (showPromptForge2DDialog) {
+        var forgePrompt by remember { mutableStateOf(OfflinePromptForgeEngine.SAMPLE_PROMPTS.first()) }
+        var forgeSeed by remember { mutableIntStateOf(0) }
+        var replaceActiveLayer by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { showPromptForge2DDialog = false },
+            title = { Text("Offline Prompt-to-Sprite Forge", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Instant zero-model procedural sprite generator (knight, mech, dragon, slime, sword, crystal, chest).",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    OutlinedTextField(
+                        value = forgePrompt,
+                        onValueChange = {
+                            forgePrompt = it
+                            forgeSeed = 0
+                        },
+                        singleLine = true,
+                        label = { Text("Sprite Prompt") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OfflinePromptForgeEngine.SAMPLE_PROMPTS.forEach { sample ->
+                            FilterChip(
+                                selected = forgePrompt.equals(sample, ignoreCase = true),
+                                onClick = {
+                                    forgePrompt = sample
+                                    forgeSeed = 0
+                                },
+                                label = { Text(sample, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                    FilterChip(
+                        selected = replaceActiveLayer,
+                        onClick = { replaceActiveLayer = !replaceActiveLayer },
+                        label = { Text(if (replaceActiveLayer) "Replace Active Layer" else "Overlay on Layer", fontSize = 10.sp) }
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showPromptForge2DDialog = false }) { Text("Cancel") }
+                    OutlinedButton(
+                        onClick = {
+                            forgeSeed++
+                            vm.forgeSpriteFromPrompt(forgePrompt, forgeSeed, replaceLayer = replaceActiveLayer)
+                        }
+                    ) {
+                        Text("Re-roll")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.forgeSpriteFromPrompt(forgePrompt, forgeSeed, replaceLayer = replaceActiveLayer)
+                        showPromptForge2DDialog = false
+                    }
+                ) {
+                    Text("Forge Sprite")
                 }
             }
         )

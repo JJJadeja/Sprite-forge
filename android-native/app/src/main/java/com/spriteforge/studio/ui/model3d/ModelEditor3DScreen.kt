@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Category
@@ -87,6 +88,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -118,6 +120,7 @@ import com.spriteforge.studio.domain.model.VoxelStampPreset
 import com.spriteforge.studio.domain.model.VoxelTemplates
 import com.spriteforge.studio.domain.model.materialFor
 import com.spriteforge.studio.domain.model.toHexRgbString
+import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.engine.model3d.VoxelLimbZone
 import com.spriteforge.studio.engine.model3d.VoxelMotionPreset
 import com.spriteforge.studio.ui.components.HueSlidingBar
@@ -148,6 +151,7 @@ fun ModelEditor3DScreen(
     val hitCache = remember { ViewportHitCache() }
     val haptic = LocalHapticFeedback.current
     var showLibrarySheet by remember { mutableStateOf(false) }
+    var showPromptForgeDialog by remember { mutableStateOf(false) }
     var showRenamePoseDialog by remember { mutableStateOf(false) }
     var rigsExpanded by remember { mutableStateOf(false) }
     var bottomToolsExpanded by remember { mutableStateOf(false) }
@@ -205,6 +209,12 @@ fun ModelEditor3DScreen(
                             contentDescription = "Undo Voxel Edit",
                             enabled = state.canUndo,
                             onClick = vm::undoVoxelEdit
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.AutoAwesome,
+                            contentDescription = "Offline Prompt Forge",
+                            tint = Color(0xFF38BDF8),
+                            onClick = { showPromptForgeDialog = true }
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.FolderOpen,
@@ -1649,6 +1659,17 @@ fun ModelEditor3DScreen(
             ) {
                 Text("3D Templates & Saved Models", fontWeight = FontWeight.Bold, fontSize = 16.sp)
 
+                Button(
+                    onClick = {
+                        showLibrarySheet = false
+                        showPromptForgeDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(" Prompt-to-Voxel Forge (Offline 0 MB)", fontSize = 12.sp)
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1812,6 +1833,83 @@ fun ModelEditor3DScreen(
                 }
             }
         }
+    }
+
+    if (showPromptForgeDialog) {
+        var forgePrompt by remember { mutableStateOf(OfflinePromptForgeEngine.SAMPLE_PROMPTS.first()) }
+        var forgeSeed by remember { mutableIntStateOf(0) }
+        AlertDialog(
+            onDismissRequest = { showPromptForgeDialog = false },
+            title = { Text("Offline Prompt-to-Voxel Forge", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Describe hero, mech, dragon, slime, sword, crystal or chest + style (cyber, frost, lava, shadow, royal, toxic).",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    OutlinedTextField(
+                        value = forgePrompt,
+                        onValueChange = {
+                            forgePrompt = it
+                            forgeSeed = 0
+                        },
+                        singleLine = true,
+                        label = { Text("Voxel Prompt") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OfflinePromptForgeEngine.SAMPLE_PROMPTS.forEach { sample ->
+                            FilterChip(
+                                selected = forgePrompt.equals(sample, ignoreCase = true),
+                                onClick = {
+                                    forgePrompt = sample
+                                    forgeSeed = 0
+                                },
+                                label = { Text(sample, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Variation #${forgeSeed + 1} · Instant pure-Kotlin 3D + PBR sculpt",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF38BDF8)
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showPromptForgeDialog = false }) { Text("Cancel") }
+                    OutlinedButton(
+                        onClick = {
+                            forgeSeed++
+                            vm.forgeFromPrompt(forgePrompt, forgeSeed)
+                        }
+                    ) {
+                        Text("Re-roll")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.forgeFromPrompt(forgePrompt, forgeSeed)
+                        showPromptForgeDialog = false
+                    }
+                ) {
+                    Text("Forge 3D")
+                }
+            }
+        )
     }
 }
 

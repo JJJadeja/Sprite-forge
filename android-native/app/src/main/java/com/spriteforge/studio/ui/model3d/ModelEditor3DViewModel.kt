@@ -22,6 +22,7 @@ import com.spriteforge.studio.domain.model.normalizedVoxelColor
 import com.spriteforge.studio.domain.model.toHexRgbString
 import com.spriteforge.studio.engine.baker3d.GlbVoxelExporter
 import com.spriteforge.studio.engine.baker3d.VoxFileCodec
+import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.engine.model3d.VoxelAutoRigEngine
 import com.spriteforge.studio.engine.model3d.VoxelLimbZone
 import com.spriteforge.studio.engine.model3d.VoxelMotionPreset
@@ -1100,6 +1101,42 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadSampleBot() = loadTemplate(VoxelTemplates.HERO_BOT)
+
+    fun forgeFromPrompt(prompt: String, variationSeed: Int = 0) {
+        val forged = OfflinePromptForgeEngine.forgeFromPrompt(prompt, variationSeed)
+        playbackJob?.cancel()
+        autoSaveJob?.cancel()
+        pushUndoSnapshot()
+        StudioBridge.updateSharedMaterials(forged.materials)
+        val firstPose = VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, forged.voxels)
+        val firstColor = forged.palette.firstOrNull()?.normalizedVoxelColor()
+            ?: _uiState.value.selectedMaterialColor
+        _uiState.update { st ->
+            st.copy(
+                projectId = UUID.randomUUID().toString(),
+                projectName = forged.title,
+                projectTags = listOf("forge", forged.archetype.name.lowercase()),
+                gridSize = forged.gridSize,
+                voxels = forged.voxels,
+                keyframes = listOf(firstPose),
+                activeKeyframeIndex = 0,
+                isPlayingAnimation = false,
+                voxelMaterials = forged.materials,
+                palette = (forged.palette + BuiltInPalettes.ENDESGA32.colors).distinct().take(48),
+                activeColor = firstColor,
+                selectedMaterialColor = firstColor,
+                isolatedSliceY = null,
+                pendingBoxAnchor = null,
+                cameraPreset = CameraPreset.ISOMETRIC,
+                cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
+                cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
+                cameraZoom = 1.0f,
+                canUndo = undoStack.isNotEmpty(),
+                statusMessage = "Forged ${forged.summary}"
+            )
+        }
+        saveProjectImmediately()
+    }
 
     fun rotateModelY90() {
         val st = _uiState.value
