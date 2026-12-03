@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -85,6 +86,7 @@ import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 private enum class BakerPreviewMode(val label: String) {
@@ -188,7 +190,10 @@ fun Baker3DScreen(
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        withTimeoutOrNull(1800L) {
+            snackbarHostState.showSnackbar(msg)
+        }
+        snackbarHostState.currentSnackbarData?.dismiss()
         vm.clearMessage()
     }
 
@@ -529,13 +534,44 @@ fun Baker3DScreen(
                         }
 
                         else -> {
-                            Text(
-                                text = if (state.modelUri == null) "Tap GLB below to import .glb / .gltf, or Bake from 3D"
-                                else "Model ready · Tap Bake below",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.sp,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(horizontal = 16.dp)
-                            )
+                            ) {
+                                if (state.modelUri == null) {
+                                    Text(
+                                        text = "No 3D model loaded yet",
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 12.sp
+                                    )
+                                    OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }) {
+                                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Import .GLB / .glTF", fontSize = 11.sp)
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Model ready · ${state.config.directions}-Dir · ${state.config.pixelSize}px",
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 11.sp
+                                    )
+                                    Button(
+                                        onClick = vm::bakeSpriteSheet,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0EA5E9),
+                                            contentColor = Color(0xFF020617)
+                                        )
+                                    ) {
+                                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Bake Sprite Sheet", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        text = "Bake to unlock Edit 2D & Stage play-test",
+                                        color = Color(0xFF64748B),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -571,11 +607,15 @@ fun Baker3DScreen(
                     Button(
                         onClick = vm::bakeSpriteSheet,
                         enabled = state.modelUri != null && !state.isBaking,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0EA5E9),
+                            contentColor = Color(0xFF020617)
+                        ),
                         contentPadding = btnPad,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Text(" Bake", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        Text(" Bake", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -1117,7 +1157,7 @@ fun Baker3DScreen(
                                         FilterChip(
                                             selected = state.exportScale == scale,
                                             onClick = { vm.selectExportScale(scale) },
-                                            label = { Text("Scale: ${scale.label}", fontSize = 11.sp) }
+                                            label = { Text(scale.label, fontSize = 11.sp) }
                                         )
                                     }
                                 }

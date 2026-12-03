@@ -45,7 +45,8 @@ data class FontUiState(
     val fontEraseMode: Boolean = false,
     val fontOutlineEnabled: Boolean = true,
     val fontColorArgb: Int = 0xFFF8FAFC.toInt(),
-    val previewText: String = "HP 99 / LVL 12!",
+    val previewText: String = "ABC HP 99!",
+    val canUndoGlyph: Boolean = false,
     val fontRevision: Int = 0,
     // 9-Slice UI state (24x24 ARGB IntArray)
     val panelSize: Int = 24,
@@ -63,6 +64,7 @@ data class FontUiState(
 class FontUiViewModel(app: Application) : AndroidViewModel(app) {
     private val _uiState = MutableStateFlow(FontUiState())
     val uiState: StateFlow<FontUiState> = _uiState.asStateFlow()
+    private val glyphUndoStacks = mutableMapOf<Char, ArrayDeque<IntArray>>()
 
     val uiPaletteColors = listOf(
         0xFFFFFFFF.toInt(),
@@ -108,9 +110,21 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(subMode = mode) }
     }
 
+    private fun pushGlyphUndo(ch: Char, pixels: IntArray) {
+        val stack = glyphUndoStacks.getOrPut(ch) { ArrayDeque() }
+        if (stack.lastOrNull()?.contentEquals(pixels) == true) return
+        stack.addLast(pixels.copyOf())
+        if (stack.size > 24) stack.removeFirst()
+    }
+
     // --- Pixel Font Methods ---
     fun selectChar(ch: Char) {
-        _uiState.update { it.copy(selectedChar = ch) }
+        _uiState.update {
+            it.copy(
+                selectedChar = ch,
+                canUndoGlyph = !glyphUndoStacks[ch].isNullOrEmpty()
+            )
+        }
     }
 
     fun setFontEraseMode(erase: Boolean) {
@@ -130,18 +144,29 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(previewText = text.take(40)) }
     }
 
-    fun setGlyphPixel(x: Int, y: Int, on: Boolean = !_uiState.value.fontEraseMode) {
+    fun snapshotSelectedGlyphForUndo() {
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        pushGlyphUndo(ch, cur)
+        _uiState.update { it.copy(canUndoGlyph = !glyphUndoStacks[ch].isNullOrEmpty()) }
+    }
+
+    fun setGlyphPixel(x: Int, y: Int, on: Boolean = !_uiState.value.fontEraseMode, pushUndo: Boolean = true) {
         if (x !in 0 until 8 || y !in 0 until 8) return
         val ch = _uiState.value.selectedChar
         val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
         val idx = y * 8 + x
         val nextVal = if (on) 1 else 0
         if (cur[idx] == nextVal) return
+        if (pushUndo) {
+            pushGlyphUndo(ch, cur)
+        }
         val copy = cur.copyOf()
         copy[idx] = nextVal
         _uiState.update {
             it.copy(
                 glyphs = it.glyphs + (ch to copy),
+                canUndoGlyph = !glyphUndoStacks[ch].isNullOrEmpty(),
                 fontRevision = it.fontRevision + 1
             )
         }
@@ -151,20 +176,53 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
     fun shiftSelectedGlyph(dx: Int, dy: Int) {
         val ch = _uiState.value.selectedChar
         val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        pushGlyphUndo(ch, cur)
         val shifted = IntArray(64)
         for (y in 0 until 8) {
-            val ny = y + dy
-            if (ny !in 0 until 8) continue
+            val ny = ((y + dy) % 8 + 8) % 8
             for (x in 0 until 8) {
-                val nx = x + dx
-                if (nx !in 0 until 8) continue
+                val nx = ((x + dx) % 8 + 8) % 8
                 shifted[ny * 8 + nx] = cur[y * 8 + x]
             }
         }
         _uiState.update {
             it.copy(
                 glyphs = it.glyphs + (ch to shifted),
+                canUndoGlyph = true,
                 fontRevision = it.fontRevision + 1
+            )
+        }
+        syncHudBridge()
+    }
+
+    fun undoSelectedGlyph() {
+        val ch = _uiState.value.selectedChar
+        val stack = glyphUndoStacks[ch] ?: return
+        if (stack.isEmpty()) return
+        val restored = stack.removeLast()
+        _uiState.update {
+            it.copy(
+                glyphs = it.glyphs + (ch to restored),
+                canUndoGlyph = stack.isNotEmpty(),
+                fontRevision = it.fontRevision + 1
+            )
+        }
+        syncHudBridge()
+    }
+
+    fun resetSelectedGlyphToDefault() {
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        val starter = buildStarterGlyph(ch)
+        if (!cur.contentEquals(starter)) {
+            pushGlyphUndo(ch, cur)
+        }
+        _uiState.update {
+            it.copy(
+                glyphs = it.glyphs + (ch to starter),
+                canUndoGlyph = !glyphUndoStacks[ch].isNullOrEmpty(),
+                fontRevision = it.fontRevision + 1,
+                message = "Reset '$ch' to starter glyph"
             )
         }
         syncHudBridge()
@@ -172,13 +230,48 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearSelectedGlyph() {
         val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        if (cur.any { it != 0 }) {
+            pushGlyphUndo(ch, cur)
+        }
         _uiState.update {
             it.copy(
                 glyphs = it.glyphs + (ch to IntArray(64)),
+                canUndoGlyph = !glyphUndoStacks[ch].isNullOrEmpty(),
                 fontRevision = it.fontRevision + 1
             )
         }
         syncHudBridge()
+    }
+
+    fun renderSelectedGlyphBitmap(): Bitmap {
+        val st = _uiState.value
+        val glyph = st.glyphs[st.selectedChar] ?: IntArray(64)
+        val size = 10
+        val buf = IntArray(size * size)
+        val fg = st.fontColorArgb
+        for (y in 0 until 8) {
+            for (x in 0 until 8) {
+                if (glyph[y * 8 + x] != 0) {
+                    buf[(y + 1) * size + (x + 1)] = fg
+                }
+            }
+        }
+        if (st.fontOutlineEnabled) {
+            val out = buf.copyOf()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    if (buf[y * size + x] != 0) continue
+                    val touches = (x > 0 && buf[y * size + x - 1] != 0) ||
+                        (x < size - 1 && buf[y * size + x + 1] != 0) ||
+                        (y > 0 && buf[(y - 1) * size + x] != 0) ||
+                        (y < size - 1 && buf[(y + 1) * size + x] != 0)
+                    if (touches) out[y * size + x] = 0xFF020617.toInt()
+                }
+            }
+            return Bitmap.createBitmap(out, size, size, Bitmap.Config.ARGB_8888)
+        }
+        return Bitmap.createBitmap(buf, size, size, Bitmap.Config.ARGB_8888)
     }
 
     fun renderPreviewTextBitmap(): Bitmap {

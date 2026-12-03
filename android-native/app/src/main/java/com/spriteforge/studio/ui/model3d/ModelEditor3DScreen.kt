@@ -129,6 +129,7 @@ import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
@@ -173,7 +174,10 @@ fun ModelEditor3DScreen(
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        withTimeoutOrNull(1800L) {
+            snackbarHostState.showSnackbar(msg)
+        }
+        snackbarHostState.currentSnackbarData?.dismiss()
         vm.clearMessage()
     }
 
@@ -345,6 +349,23 @@ fun ModelEditor3DScreen(
                         Text(" ${state.activeTool.label}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
 
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC0F172A))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .clickable { toolSettingsTarget = state.activeTool }
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Tool Settings",
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
                     val mirrorLabel = when {
                         state.symmetryX && state.symmetryZ -> "Mir: XZ"
                         state.symmetryX -> "Mir: X"
@@ -440,9 +461,9 @@ fun ModelEditor3DScreen(
                 Text(
                     text = slicePrefix + when {
                         state.depthPreview -> "Depth Heatmap · Near→Far"
-                        state.activeTool == VoxelToolMode.ORBIT -> "Drag orbit · Pinch zoom · Hold tool for settings"
-                        state.activeTool == VoxelToolMode.STAMP -> "Tap stamp ${state.activeStampPreset.label} · Hold tool for options"
-                        else -> "Tap (${state.activeTool.label}) · Drag orbit · Hold tool for settings"
+                        state.activeTool == VoxelToolMode.ORBIT -> "Drag orbit · Pinch zoom · Tap ⚙ for options"
+                        state.activeTool == VoxelToolMode.STAMP -> "Tap stamp ${state.activeStampPreset.label} · Tap ⚙ for shapes"
+                        else -> "Tap (${state.activeTool.label}) · Drag orbit · Tap ⚙ for options"
                     },
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,

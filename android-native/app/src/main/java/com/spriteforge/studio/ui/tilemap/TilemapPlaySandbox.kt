@@ -10,21 +10,26 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.spriteforge.studio.data.local.HudThemeSeed
 import com.spriteforge.studio.domain.model.FrameJuiceEvent
@@ -110,7 +116,7 @@ private data class SandboxSpark(
     val color: Color
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TilemapPlaySandbox(
     gridSize: Int,
@@ -220,6 +226,7 @@ fun TilemapPlaySandbox(
     var comboCount by remember { mutableIntStateOf(0) }
     var hpRemaining by remember { mutableIntStateOf(99) }
     var arenaResultBanner by remember { mutableStateOf<String?>(null) }
+    var showFxBossSheet by remember { mutableStateOf(false) }
 
     val actors = remember(gridSize, initialActors) {
         mutableStateListOf<SandboxActor>().apply { addAll(initialActors) }
@@ -611,18 +618,22 @@ fun TilemapPlaySandbox(
         cards[leadActor.cardIdx % cards.size]
     } else null
 
+    val fxBossBadgeCount = (if (!bossConfig.isDummyOnly) 1 else 0) +
+        (if (weatherMode != LivingWeatherMode.NONE) 1 else 0) +
+        (if (worldMood != WorldMoodPreset.DAYLIGHT) 1 else 0)
+
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Test · $heroName (${gridSize}×${gridSize})",
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF38BDF8),
                 maxLines = 1,
@@ -630,20 +641,41 @@ fun TilemapPlaySandbox(
                 modifier = Modifier.weight(1f)
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (fxBossBadgeCount > 0) Color(0xFF1E1B4B) else Color(0xFF0F172A))
+                        .border(
+                            1.dp,
+                            if (fxBossBadgeCount > 0) Color(0xFFA78BFA) else Color(0xFF334155),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable { showFxBossSheet = true }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (bossConfig.isDummyOnly) "FX & Boss" else "Boss: ${bossConfig.archetype.label}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (fxBossBadgeCount > 0) Color(0xFFDDD6FE) else Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFF065F46))
                         .border(1.dp, Color(0xFF34D399), RoundedCornerShape(8.dp))
                         .clickable(onClick = onExportHtml5Game)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = ".HTML5",
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFA7F3D0),
                         maxLines = 1,
@@ -660,11 +692,11 @@ fun TilemapPlaySandbox(
                             RoundedCornerShape(8.dp)
                         )
                         .clickable(onClick = onToggleCollisionOverlay)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "Hitboxes",
-                        fontSize = 11.sp,
+                        text = "Hit",
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         maxLines = 1,
@@ -677,11 +709,11 @@ fun TilemapPlaySandbox(
                         .background(Color(0xFF1E293B))
                         .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                         .clickable(onClick = onExitPlayTest)
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = "Paint",
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF38BDF8),
                         maxLines = 1,
@@ -722,18 +754,24 @@ fun TilemapPlaySandbox(
             }
         }
 
-        // Playable HD-2D Viewport
-        Box(
+        // Playable HD-2D Viewport (locked in weighted BoxWithConstraints so arena NEVER scrolls off-screen)
+        BoxWithConstraints(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
-                .offset(x = shakeOffX.dp, y = shakeOffY.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF070C18))
-                .border(1.5.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                .padding(6.dp)
+                .weight(1f)
         ) {
+            val arenaSide = min(maxWidth, maxHeight)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(arenaSide)
+                    .offset(x = shakeOffX.dp, y = shakeOffY.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF070C18))
+                    .border(1.5.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .padding(6.dp)
+            ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val n = gridSize.coerceAtLeast(1)
                 val cellW = size.width / n
@@ -1123,121 +1161,22 @@ fun TilemapPlaySandbox(
                 }
             }
         }
+        } // closes BoxWithConstraints
 
-        // HD-2D World Mood, Torch & Living Weather/Turf Strip
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            FilterChip(
-                selected = hd2dTorchEnabled,
-                onClick = onToggleHd2dTorch,
-                label = { Text(if (hd2dTorchEnabled) "Torch: ON" else "Torch: OFF", fontSize = 10.sp, maxLines = 1, softWrap = false) }
-            )
-            FilterChip(
-                selected = livingTurfEnabled,
-                onClick = onToggleLivingTurf,
-                label = { Text(if (livingTurfEnabled) "Turf: ON" else "Turf: OFF", fontSize = 10.sp, maxLines = 1, softWrap = false) }
-            )
-            WorldMoodPreset.entries.forEach { mood ->
-                FilterChip(
-                    selected = worldMood == mood,
-                    onClick = { onSelectWorldMood(mood) },
-                    label = { Text(mood.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                )
-            }
-            LivingWeatherMode.entries.forEach { w ->
-                FilterChip(
-                    selected = weatherMode == w,
-                    onClick = { onSelectWeatherMode(w) },
-                    label = { Text(w.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                )
-            }
-        }
-
-        // No-Code Enemy & Boss Pattern Maker Strip
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF0F172A))
-                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                BossArchetypePreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = bossConfig.archetype == preset,
-                        onClick = { onSelectBossArchetype(preset) },
-                        label = { Text(preset.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                    )
-                }
-                if (!bossConfig.isDummyOnly) {
-                    FilterChip(
-                        selected = bossConfig.phase2Enrage,
-                        onClick = onTogglePhase2Enrage,
-                        label = { Text("Enrage P2", fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                    )
-                }
-            }
-
-            if (!bossConfig.isDummyOnly) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    bossConfig.cards.forEachIndexed { idx, card ->
-                        val isRunning = leadActor != null && (leadActor.cardIdx % bossConfig.cards.size) == idx
-                        FilterChip(
-                            selected = isRunning,
-                            onClick = { onCycleBossCard(idx) },
-                            label = {
-                                Text(
-                                    text = "${idx + 1}.${card.label}",
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                    }
-                    FilterChip(
-                        selected = false,
-                        onClick = onAddBossCard,
-                        label = { Text("+Card", fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                    )
-                    if (bossConfig.cards.size > 1) {
-                        FilterChip(
-                            selected = false,
-                            onClick = onRemoveLastBossCard,
-                            label = { Text("-Card", fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Virtual Touch Joystick + SLASH + DASH Controls
+        // Virtual Touch Joystick + SLASH + DASH Controls (always pinned below arena!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF0F172A))
                 .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Canvas(
                 modifier = Modifier
-                    .size(110.dp)
+                    .size(94.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF070C18))
                     .pointerInput(Unit) {
@@ -1248,7 +1187,7 @@ fun TilemapPlaySandbox(
                             change.consume()
                             val cx = size.width / 2f
                             val cy = size.height / 2f
-                            val maxR = (min(size.width, size.height) / 2f) - 16f
+                            val maxR = (min(size.width, size.height) / 2f) - 14f
                             val dx = change.position.x - cx
                             val dy = change.position.y - cy
                             val d = hypot(dx, dy).coerceAtLeast(1f)
@@ -1259,25 +1198,25 @@ fun TilemapPlaySandbox(
                     }
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val radius = (size.minDimension / 2f) - 6f
+                val radius = (size.minDimension / 2f) - 5f
                 drawCircle(color = Color(0xFF334155), radius = radius, center = center, style = Stroke(width = 2.dp.toPx()))
                 val knobX = center.x + inputVecX * (radius * 0.62f)
                 val knobY = center.y + inputVecY * (radius * 0.62f)
-                drawCircle(color = Color(0xFF38BDF8), radius = 19.dp.toPx(), center = Offset(knobX, knobY))
+                drawCircle(color = Color(0xFF38BDF8), radius = 17.dp.toPx(), center = Offset(knobX, knobY))
             }
 
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(width = 82.dp, height = 50.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(width = 80.dp, height = 46.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (slashTimerSec > 0f) Color(0xFFEF4444) else Color(0xFF7F1D1D))
-                            .border(1.5.dp, if (slashTimerSec > 0f) Color(0xFFFCA5A5) else Color(0xFFEF4444), RoundedCornerShape(14.dp))
+                            .border(1.5.dp, if (slashTimerSec > 0f) Color(0xFFFCA5A5) else Color(0xFFEF4444), RoundedCornerShape(12.dp))
                             .clickable { triggerSlashAttack() }
                     ) {
                         Text("SLASH", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = Color.White, maxLines = 1, softWrap = false)
@@ -1286,10 +1225,10 @@ fun TilemapPlaySandbox(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(width = 86.dp, height = 50.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(width = 82.dp, height = 46.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (isDashing) Color(0xFFF59E0B) else Color(0xFF1E293B))
-                            .border(1.5.dp, if (isDashing) Color(0xFFFDE68A) else Color(0xFF334155), RoundedCornerShape(14.dp))
+                            .border(1.5.dp, if (isDashing) Color(0xFFFDE68A) else Color(0xFF334155), RoundedCornerShape(12.dp))
                             .pointerInput(Unit) {
                                 detectTapGestures(
                                     onPress = {
@@ -1312,15 +1251,155 @@ fun TilemapPlaySandbox(
                     }
                 }
 
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${worldMood.label} · ${weatherMode.label}",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showFxBossSheet = true }
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                    Text(
+                        text = "Reset",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF1E293B))
+                            .clickable { resetArenaState() }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (showFxBossSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFxBossSheet = false },
+            sheetState = sheetState,
+            containerColor = Color(0xFF0B1120)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
-                    text = "Reset Arena",
-                    fontSize = 11.sp,
-                    color = Color(0xFF38BDF8),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { resetArenaState() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    text = "Atmosphere, Living Turf & Boss Maker",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
+
+                Text("HD-2D Mood, Torch & Living Turf", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = hd2dTorchEnabled,
+                        onClick = onToggleHd2dTorch,
+                        label = { Text(if (hd2dTorchEnabled) "Torch: ON" else "Torch: OFF", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    )
+                    FilterChip(
+                        selected = livingTurfEnabled,
+                        onClick = onToggleLivingTurf,
+                        label = { Text(if (livingTurfEnabled) "Turf: ON" else "Turf: OFF", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    )
+                    WorldMoodPreset.entries.forEach { mood ->
+                        FilterChip(
+                            selected = worldMood == mood,
+                            onClick = { onSelectWorldMood(mood) },
+                            label = { Text(mood.label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+
+                Text("Living Weather Engine", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LivingWeatherMode.entries.forEach { w ->
+                        FilterChip(
+                            selected = weatherMode == w,
+                            onClick = { onSelectWeatherMode(w) },
+                            label = { Text(w.label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+
+                Text("No-Code Enemy & Boss Pattern Maker", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF472B6))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BossArchetypePreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = bossConfig.archetype == preset,
+                            onClick = { onSelectBossArchetype(preset) },
+                            label = { Text(preset.label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                    if (!bossConfig.isDummyOnly) {
+                        FilterChip(
+                            selected = bossConfig.phase2Enrage,
+                            onClick = onTogglePhase2Enrage,
+                            label = { Text("Enrage P2", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+
+                if (!bossConfig.isDummyOnly) {
+                    Text("Behavior Card Sequence (Tap any card to cycle)", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        bossConfig.cards.forEachIndexed { idx, card ->
+                            val isRunning = leadActor != null && (leadActor.cardIdx % bossConfig.cards.size) == idx
+                            FilterChip(
+                                selected = isRunning,
+                                onClick = { onCycleBossCard(idx) },
+                                label = {
+                                    Text(
+                                        text = "${idx + 1}.${card.label}",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
+                        FilterChip(
+                            selected = false,
+                            onClick = onAddBossCard,
+                            label = { Text("+Card", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        )
+                        if (bossConfig.cards.size > 1) {
+                            FilterChip(
+                                selected = false,
+                                onClick = onRemoveLastBossCard,
+                                label = { Text("-Card", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

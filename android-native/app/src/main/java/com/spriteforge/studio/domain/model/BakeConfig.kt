@@ -39,7 +39,7 @@ enum class SpriteExportScale(val label: String, val factor: Int) {
     SCALE_1X("1×", 1),
     SCALE_2X("2×", 2),
     SCALE_4X("4×", 4),
-    SCALE2X_EPX("Scale2×", 2)
+    SCALE2X_EPX("EPX 2×", 2)
 }
 
 data class BakeConfig(

@@ -174,6 +174,7 @@ import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -277,7 +278,10 @@ fun Editor2DScreen(
 
     LaunchedEffect(state.statusBanner) {
         val msg = state.statusBanner ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        withTimeoutOrNull(1800L) {
+            snackbarHostState.showSnackbar(msg)
+        }
+        snackbarHostState.currentSnackbarData?.dismiss()
         vm.clearStatusBanner()
     }
 
@@ -308,6 +312,13 @@ fun Editor2DScreen(
                             contentDescription = "Redo",
                             enabled = state.canRedo,
                             onClick = vm::redo
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.AutoAwesome,
+                            contentDescription = "Motion & FX Lab (Puppet, Shatter, Gear)",
+                            highlighted = true,
+                            tint = Color(0xFF38BDF8),
+                            onClick = { showProceduralGenSheet = true }
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.Layers,
@@ -2415,7 +2426,7 @@ fun Editor2DScreen(
                         FilterChip(
                             selected = state.exportScale == scale,
                             onClick = { vm.selectExportScale(scale) },
-                            label = { Text("Scale: ${scale.label}", fontSize = 11.sp) }
+                            label = { Text("Scale ${scale.label}", fontSize = 11.sp) }
                         )
                     }
                     EngineExportProfile.entries.forEach { profile ->

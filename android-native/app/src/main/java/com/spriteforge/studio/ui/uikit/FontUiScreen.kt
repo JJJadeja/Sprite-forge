@@ -31,12 +31,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -75,6 +79,7 @@ import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -103,7 +108,10 @@ fun FontUiScreen(
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        withTimeoutOrNull(1800L) {
+            snackbarHostState.showSnackbar(msg)
+        }
+        snackbarHostState.currentSnackbarData?.dismiss()
         vm.clearMessage()
     }
 
@@ -182,11 +190,31 @@ fun FontUiScreen(
                 val previewBmp = remember(state.fontRevision, state.previewText, state.fontOutlineEnabled, state.fontColorArgb) {
                     vm.renderPreviewTextBitmap().asImageBitmap()
                 }
+                val activeGlyphBmp = remember(state.fontRevision, state.selectedChar, state.fontOutlineEnabled, state.fontColorArgb) {
+                    vm.renderSelectedGlyphBitmap().asImageBitmap()
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF090F1D))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .padding(6.dp)
+                    ) {
+                        Image(
+                            bitmap = activeGlyphBmp,
+                            contentDescription = "Active Glyph '${state.selectedChar}' 1x",
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -237,14 +265,16 @@ fun FontUiScreen(
                                 .pointerInput(state.selectedChar, state.fontEraseMode) {
                                     detectTapGestures { offset ->
                                         val cell = size.width / 8f
-                                        vm.setGlyphPixel(floor(offset.x / cell).toInt(), floor(offset.y / cell).toInt())
+                                        vm.setGlyphPixel(floor(offset.x / cell).toInt(), floor(offset.y / cell).toInt(), pushUndo = true)
                                     }
                                 }
                                 .pointerInput(state.selectedChar, state.fontEraseMode) {
-                                    detectDragGestures { change, _ ->
+                                    detectDragGestures(
+                                        onDragStart = { vm.snapshotSelectedGlyphForUndo() }
+                                    ) { change, _ ->
                                         change.consume()
                                         val cell = size.width / 8f
-                                        vm.setGlyphPixel(floor(change.position.x / cell).toInt(), floor(change.position.y / cell).toInt())
+                                        vm.setGlyphPixel(floor(change.position.x / cell).toInt(), floor(change.position.y / cell).toInt(), pushUndo = false)
                                     }
                                 }
                         ) {
@@ -284,41 +314,66 @@ fun FontUiScreen(
                     ) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             FilterChip(
                                 selected = !state.fontEraseMode,
                                 onClick = { vm.setFontEraseMode(false) },
-                                label = { Text("Paint", fontSize = 11.sp) }
+                                label = { Text("Paint", fontSize = 10.sp) }
                             )
                             FilterChip(
                                 selected = state.fontEraseMode,
                                 onClick = { vm.setFontEraseMode(true) },
-                                label = { Text("Erase", fontSize = 11.sp) }
+                                label = { Text("Erase", fontSize = 10.sp) }
                             )
                             FilterChip(
                                 selected = state.fontOutlineEnabled,
                                 onClick = vm::toggleFontOutline,
-                                label = { Text("1px Out", fontSize = 11.sp) }
+                                label = { Text("1px Out", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                enabled = state.canUndoGlyph,
+                                onClick = vm::undoSelectedGlyph,
+                                leadingIcon = { Icon(Icons.Default.Undo, contentDescription = "Undo", modifier = Modifier.size(13.dp)) },
+                                label = { Text("Undo", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { vm.shiftSelectedGlyph(-1, 0) },
+                                leadingIcon = { Icon(Icons.Default.ArrowBack, contentDescription = "Shift Left", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Lt", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { vm.shiftSelectedGlyph(1, 0) },
+                                leadingIcon = { Icon(Icons.Default.ArrowForward, contentDescription = "Shift Right", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Rt", fontSize = 10.sp) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = { vm.shiftSelectedGlyph(0, -1) },
-                                leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = "Shift Up", modifier = Modifier.size(13.dp)) },
-                                label = { Text("Up", fontSize = 11.sp) }
+                                leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = "Shift Up", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Up", fontSize = 10.sp) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = { vm.shiftSelectedGlyph(0, 1) },
-                                leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = "Shift Down", modifier = Modifier.size(13.dp)) },
-                                label = { Text("Dn", fontSize = 11.sp) }
+                                leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = "Shift Down", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Dn", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::resetSelectedGlyphToDefault,
+                                leadingIcon = { Icon(Icons.Default.RestartAlt, contentDescription = "Reset Glyph", modifier = Modifier.size(13.dp)) },
+                                label = { Text("Reset", fontSize = 10.sp, color = Color(0xFF7DD3FC)) }
                             )
                             FilterChip(
                                 selected = false,
                                 onClick = vm::clearSelectedGlyph,
                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = "Clear Glyph", modifier = Modifier.size(13.dp)) },
-                                label = { Text("Clear", fontSize = 11.sp, color = Color(0xFFFCA5A5)) }
+                                label = { Text("Clear", fontSize = 10.sp, color = Color(0xFFFCA5A5)) }
                             )
                         }
 

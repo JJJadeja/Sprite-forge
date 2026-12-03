@@ -81,6 +81,7 @@ import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -129,7 +130,10 @@ fun TilemapScreen(
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        withTimeoutOrNull(1800L) {
+            snackbarHostState.showSnackbar(msg)
+        }
+        snackbarHostState.currentSnackbarData?.dismiss()
         vm.clearMessage()
     }
 
@@ -191,99 +195,97 @@ fun TilemapScreen(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Active Layer + Visibility Switcher (wrapping, zero horizontal clipping)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TileLayerKind.entries.forEach { layer ->
-                    val isSelected = state.activeLayer == layer
-                    val isVisible = when (layer) {
-                        TileLayerKind.GROUND -> state.showGround
-                        TileLayerKind.PROPS -> state.showProps
-                        TileLayerKind.COLLISION -> state.showCollision
+            // Active Layer + Visibility Switcher (hidden in Play Test so the game viewport + joystick never scroll off-screen)
+            if (!state.isPlayTestMode) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TileLayerKind.entries.forEach { layer ->
+                        val isSelected = state.activeLayer == layer
+                        val isVisible = when (layer) {
+                            TileLayerKind.GROUND -> state.showGround
+                            TileLayerKind.PROPS -> state.showProps
+                            TileLayerKind.COLLISION -> state.showCollision
+                        }
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { vm.selectActiveLayer(layer) },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = "Toggle ${layer.label}",
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable { vm.toggleLayerVisibility(layer) }
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = layer.label,
+                                    fontSize = 11.sp,
+                                    color = if (layer == TileLayerKind.COLLISION && isSelected) Color(0xFFFCA5A5) else Color.Unspecified
+                                )
+                            }
+                        )
                     }
                     FilterChip(
-                        selected = isSelected,
-                        onClick = { vm.selectActiveLayer(layer) },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = "Toggle ${layer.label}",
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clickable { vm.toggleLayerVisibility(layer) }
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = layer.label,
-                                fontSize = 11.sp,
-                                color = if (layer == TileLayerKind.COLLISION && isSelected) Color(0xFFFCA5A5) else Color.Unspecified
-                            )
-                        }
+                        selected = state.autoTileEnabled,
+                        onClick = vm::toggleAutoTile,
+                        leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Auto-Tile", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = state.isPlayTestMode,
+                        onClick = vm::togglePlayTestMode,
+                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Play Test", fontSize = 11.sp) }
                     )
                 }
-                FilterChip(
-                    selected = state.autoTileEnabled,
-                    onClick = vm::toggleAutoTile,
-                    leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                    label = { Text("Auto-Tile", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.isPlayTestMode,
-                    onClick = vm::togglePlayTestMode,
-                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                    label = { Text(if (state.isPlayTestMode) "Stop Test" else "Play Test", fontSize = 11.sp) }
-                )
             }
 
             if (state.isPlayTestMode) {
-                Column(
+                TilemapPlaySandbox(
+                    gridSize = state.gridSize,
+                    groundCells = state.groundCells,
+                    propCells = state.propCells,
+                    collisionCells = state.collisionCells,
+                    showGround = state.showGround,
+                    showProps = state.showProps,
+                    showCollision = state.showCollision,
+                    imagePalette = imagePalette,
+                    worldMood = state.worldMood,
+                    hd2dTorchEnabled = state.hd2dTorchEnabled,
+                    hudTheme = state.hudTheme,
+                    heroName = state.heroName,
+                    heroWidth = state.heroWidth,
+                    heroHeight = state.heroHeight,
+                    heroFrames = heroImages,
+                    heroAlbedos = state.heroAlbedos,
+                    heroNormals = state.heroNormals,
+                    heroJuiceEvents = state.heroJuiceEvents,
+                    heroDirections = state.heroDirections,
+                    heroFrameDelayMs = state.heroFrameDelayMs,
+                    bossConfig = state.bossConfig,
+                    weatherMode = state.weatherMode,
+                    livingTurfEnabled = state.livingTurfEnabled,
+                    onSelectWorldMood = vm::selectWorldMood,
+                    onToggleHd2dTorch = vm::toggleHd2dTorch,
+                    onSelectWeatherMode = vm::selectWeatherMode,
+                    onToggleLivingTurf = vm::toggleLivingTurf,
+                    onToggleCollisionOverlay = { vm.toggleLayerVisibility(TileLayerKind.COLLISION) },
+                    onSelectBossArchetype = vm::selectBossArchetype,
+                    onCycleBossCard = vm::cycleBossCard,
+                    onAddBossCard = vm::addBossCard,
+                    onRemoveLastBossCard = vm::removeLastBossCard,
+                    onTogglePhase2Enrage = vm::togglePhase2Enrage,
+                    onExportHtml5Game = { html5Exporter.launch("shilpypix_game_${state.gridSize}x${state.gridSize}.html") },
+                    onExitPlayTest = vm::togglePlayTestMode,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    TilemapPlaySandbox(
-                        gridSize = state.gridSize,
-                        groundCells = state.groundCells,
-                        propCells = state.propCells,
-                        collisionCells = state.collisionCells,
-                        showGround = state.showGround,
-                        showProps = state.showProps,
-                        showCollision = state.showCollision,
-                        imagePalette = imagePalette,
-                        worldMood = state.worldMood,
-                        hd2dTorchEnabled = state.hd2dTorchEnabled,
-                        hudTheme = state.hudTheme,
-                        heroName = state.heroName,
-                        heroWidth = state.heroWidth,
-                        heroHeight = state.heroHeight,
-                        heroFrames = heroImages,
-                        heroAlbedos = state.heroAlbedos,
-                        heroNormals = state.heroNormals,
-                        heroJuiceEvents = state.heroJuiceEvents,
-                        heroDirections = state.heroDirections,
-                        heroFrameDelayMs = state.heroFrameDelayMs,
-                        bossConfig = state.bossConfig,
-                        weatherMode = state.weatherMode,
-                        livingTurfEnabled = state.livingTurfEnabled,
-                        onSelectWorldMood = vm::selectWorldMood,
-                        onToggleHd2dTorch = vm::toggleHd2dTorch,
-                        onSelectWeatherMode = vm::selectWeatherMode,
-                        onToggleLivingTurf = vm::toggleLivingTurf,
-                        onToggleCollisionOverlay = { vm.toggleLayerVisibility(TileLayerKind.COLLISION) },
-                        onSelectBossArchetype = vm::selectBossArchetype,
-                        onCycleBossCard = vm::cycleBossCard,
-                        onAddBossCard = vm::addBossCard,
-                        onRemoveLastBossCard = vm::removeLastBossCard,
-                        onTogglePhase2Enrage = vm::togglePhase2Enrage,
-                        onExportHtml5Game = { html5Exporter.launch("shilpypix_game_${state.gridSize}x${state.gridSize}.html") },
-                        onExitPlayTest = vm::togglePlayTestMode
-                    )
-                }
+                )
             } else {
                 BoxWithConstraints(
                     contentAlignment = Alignment.Center,
