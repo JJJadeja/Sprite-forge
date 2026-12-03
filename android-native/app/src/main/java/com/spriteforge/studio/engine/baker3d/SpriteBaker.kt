@@ -237,7 +237,7 @@ class SpriteBaker(private val context: Context) {
                 view.viewport = Viewport(0, 0, tileSize, tileSize)
                 view.blendMode = View.BlendMode.TRANSLUCENT
                 view.isPostProcessingEnabled = false
-                view.isShadowingEnabled = false
+                view.setShadowingEnabled(false)
 
                 val frames = ArrayList<Bitmap>(directions)
                 val cameraDistance = preset.cameraDistance

@@ -236,9 +236,9 @@ class FilamentOffscreenBaker(private val context: Context) {
                 view.camera = camera
                 view.viewport = Viewport(0, 0, renderSize, renderSize)
                 view.blendMode = View.BlendMode.TRANSLUCENT
-                // Disable post-processing so Filament preserves alpha=0 transparent cutouts cleanly
+                // Disable post-processing & shadow maps so Filament preserves alpha=0 transparent cutouts cleanly
                 view.isPostProcessingEnabled = false
-                view.isShadowingEnabled = false
+                view.setShadowingEnabled(false)
 
                 val animator = asset.instance?.animator
                 val animCount = animator?.animationCount ?: 0
@@ -247,7 +247,6 @@ class FilamentOffscreenBaker(private val context: Context) {
                     animator.applyAnimation(0, 0f)
                     animator.updateBoneMatrices()
                 }
-                runCatching { asset.recomputeBoundingBoxes() }
 
                 val box = asset.boundingBox
                 val cx = box.center[0].takeIf { it.isFinite() } ?: 0f
