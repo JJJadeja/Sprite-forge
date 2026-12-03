@@ -753,6 +753,42 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun exportMapGodotTscn(destUri: Uri) {
+        val st = _uiState.value
+        val cellPx = (st.palette.maxOfOrNull { max(it.width, it.height) } ?: 16).coerceIn(16, 64)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val tscnText = withContext(Dispatchers.Default) {
+                    buildGodotTscn(
+                        gridSize = st.gridSize,
+                        cellPx = cellPx,
+                        groundCells = st.groundCells,
+                        propCells = st.propCells,
+                        collisionCells = st.collisionCells,
+                        palette = st.palette,
+                        heroName = st.heroName
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    val stream = getApplication<Application>().contentResolver.openOutputStream(destUri)
+                        ?: error("Could not open SAF output stream")
+                    BufferedOutputStream(stream).use { out ->
+                        out.write(tscnText.toByteArray(Charsets.UTF_8))
+                    }
+                }
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(isBusy = false, message = "Exported Godot 4 .TSCN scene (${st.gridSize}×${st.gridSize})")
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, message = err.message ?: "Godot .tscn export failed")
+                }
+            }
+        }
+    }
+
     fun exportMapBundleZip(destUri: Uri) {
         val st = _uiState.value
         val paletteMap = st.palette.associateBy { it.id }
@@ -765,6 +801,15 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
                     val moodBmp = Hd2dLightingEngine.applyMoodShiftToBitmap(outBmp, st.worldMood)
                     val jsonText = buildTilemapJson(st.gridSize, cellPx, st.groundCells, st.propCells, st.collisionCells, st.palette)
                     val tmxText = buildTmxXml(st.gridSize, cellPx, st.groundCells, st.propCells, st.collisionCells, st.palette)
+                    val tscnText = buildGodotTscn(
+                        gridSize = st.gridSize,
+                        cellPx = cellPx,
+                        groundCells = st.groundCells,
+                        propCells = st.propCells,
+                        collisionCells = st.collisionCells,
+                        palette = st.palette,
+                        heroName = st.heroName
+                    )
 
                     val stream = getApplication<Application>().contentResolver.openOutputStream(destUri)
                         ?: error("Could not open SAF output stream")
@@ -785,6 +830,10 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
 
                         zip.putNextEntry(ZipEntry("tilemap.tmx"))
                         zip.write(tmxText.toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
+
+                        zip.putNextEntry(ZipEntry("tilemap.tscn"))
+                        zip.write(tscnText.toByteArray(Charsets.UTF_8))
                         zip.closeEntry()
 
                         val htmlGame = PlayableHtml5Exporter.generateHtml(
@@ -1093,6 +1142,62 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
         sb.append("  </data>\n")
         sb.append(" </layer>\n")
         sb.append("</map>\n")
+        return sb.toString()
+    }
+
+    private fun buildGodotTscn(
+        gridSize: Int,
+        cellPx: Int,
+        groundCells: List<TilePlacement?>,
+        propCells: List<TilePlacement?>,
+        collisionCells: List<Boolean>,
+        palette: List<TileBrushEntry>,
+        heroName: String
+    ): String {
+        val idByTile = palette.mapIndexed { idx, entry -> entry.id to idx }.toMap()
+        val sb = StringBuilder()
+        sb.append("[gd_scene format=3]\n\n")
+        sb.append("[sub_resource type=\"TileSet\" id=\"TileSet_shilpypix\"]\n")
+        sb.append("tile_size = Vector2i($cellPx, $cellPx)\n\n")
+
+        sb.append("[node name=\"ShilpyPixStage\" type=\"Node2D\"]\n")
+        sb.append("metadata/grid_size = $gridSize\n")
+        sb.append("metadata/tile_size_px = $cellPx\n")
+        sb.append("metadata/palette_count = ${palette.size}\n\n")
+
+        fun writeTileLayerNode(nodeName: String, cells: List<TilePlacement?>) {
+            sb.append("[node name=\"$nodeName\" type=\"TileMapLayer\" parent=\".\"]\n")
+            sb.append("tile_set = SubResource(\"TileSet_shilpypix\")\n")
+            val entries = ArrayList<String>()
+            for (y in 0 until gridSize) {
+                for (x in 0 until gridSize) {
+                    val cell = cells.getOrNull(y * gridSize + x) ?: continue
+                    val idx = idByTile[cell.tileId] ?: continue
+                    entries.add("\"$x,$y:$idx:${cell.rotationSteps and 3}\"")
+                }
+            }
+            sb.append("metadata/cells = [").append(entries.joinToString(", ")).append("]\n\n")
+        }
+
+        writeTileLayerNode("GroundLayer", groundCells)
+        writeTileLayerNode("PropsLayer", propCells)
+
+        sb.append("[node name=\"CollisionLayer\" type=\"TileMapLayer\" parent=\".\"]\n")
+        sb.append("tile_set = SubResource(\"TileSet_shilpypix\")\n")
+        val solids = ArrayList<String>()
+        for (y in 0 until gridSize) {
+            for (x in 0 until gridSize) {
+                if (collisionCells.getOrNull(y * gridSize + x) == true) {
+                    solids.add("Vector2i($x, $y)")
+                }
+            }
+        }
+        sb.append("metadata/solid_cells = [").append(solids.joinToString(", ")).append("]\n\n")
+
+        val safeHero = heroName.replace("\"", "'").ifBlank { "Hero" }
+        val spawnPx = (gridSize * cellPx) / 2
+        sb.append("[node name=\"$safeHero\" type=\"CharacterBody2D\" parent=\".\"]\n")
+        sb.append("position = Vector2($spawnPx, $spawnPx)\n")
         return sb.toString()
     }
 

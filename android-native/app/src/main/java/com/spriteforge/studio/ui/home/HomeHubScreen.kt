@@ -1,5 +1,6 @@
 package com.spriteforge.studio.ui.home
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,7 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -240,7 +244,10 @@ fun HomeHubScreen(
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(VoxelTemplates.ALL, key = { it.id }) { tpl ->
-                            Column(
+                            val tplThumb = state.templateThumbnails[tpl.id]
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xFF0F172A))
@@ -249,15 +256,37 @@ fun HomeHubScreen(
                                         vm.load3DTemplate(tpl)
                                         onSwitchMode(StudioRoutes.MODEL_3D)
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                Text(tpl.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color.White)
-                                Text(
-                                    text = "${tpl.gridSize}³ · ${tpl.voxels.size} voxels",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = Color(0xFFA78BFA)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF090F1D))
+                                ) {
+                                    if (tplThumb != null) {
+                                        val img = remember(tplThumb) { tplThumb.asImageBitmap() }
+                                        Image(
+                                            bitmap = img,
+                                            contentDescription = tpl.name,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier.fillMaxSize().padding(2.dp)
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.ViewInAr, contentDescription = null, tint = Color(0xFFA78BFA), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Column {
+                                    Text(tpl.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color.White)
+                                    Text(
+                                        text = "${tpl.gridSize}³ · ${tpl.voxels.size} voxels",
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFFA78BFA)
+                                    )
+                                }
                             }
                         }
                     }
@@ -308,19 +337,32 @@ fun HomeHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
+                                    val thumb2D = state.thumbnails2D[proj.id]
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(38.dp)
                                             .clip(RoundedCornerShape(9.dp))
-                                            .background(Color(0xFF0EA5E9).copy(alpha = 0.16f))
+                                            .background(Color(0xFF090F1D))
+                                            .border(1.dp, Color(0xFF0EA5E9).copy(alpha = 0.35f), RoundedCornerShape(9.dp))
                                     ) {
-                                        Icon(
-                                            Icons.Default.Brush,
-                                            contentDescription = null,
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        if (thumb2D != null) {
+                                            val img = remember(thumb2D) { thumb2D.asImageBitmap() }
+                                            Image(
+                                                bitmap = img,
+                                                contentDescription = proj.name,
+                                                contentScale = ContentScale.Fit,
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.fillMaxSize().padding(3.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Default.Brush,
+                                                contentDescription = null,
+                                                tint = Color(0xFF38BDF8),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                     Column {
                                         Text(proj.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.White)
@@ -393,19 +435,32 @@ fun HomeHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
+                                    val thumb3D = state.thumbnails3D[model.id]
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(38.dp)
                                             .clip(RoundedCornerShape(9.dp))
-                                            .background(Color(0xFFA78BFA).copy(alpha = 0.16f))
+                                            .background(Color(0xFF090F1D))
+                                            .border(1.dp, Color(0xFFA78BFA).copy(alpha = 0.35f), RoundedCornerShape(9.dp))
                                     ) {
-                                        Icon(
-                                            Icons.Default.ViewInAr,
-                                            contentDescription = null,
-                                            tint = Color(0xFFA78BFA),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        if (thumb3D != null) {
+                                            val img = remember(thumb3D) { thumb3D.asImageBitmap() }
+                                            Image(
+                                                bitmap = img,
+                                                contentDescription = model.name,
+                                                contentScale = ContentScale.Fit,
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.fillMaxSize().padding(3.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Default.ViewInAr,
+                                                contentDescription = null,
+                                                tint = Color(0xFFA78BFA),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                     Column {
                                         Text(model.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.White)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -84,6 +85,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -92,6 +95,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,7 +135,6 @@ import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 import kotlin.math.max
@@ -186,9 +189,13 @@ fun ModelEditor3DScreen(
     }
 
     LaunchedEffect(state.autoRotate) {
+        if (!state.autoRotate) return@LaunchedEffect
+        var lastNanos = withFrameNanos { it }
         while (state.autoRotate) {
-            delay(32)
-            vm.orbitBy(deltaYawDeg = 1.6f, deltaPitchDeg = 0f)
+            val nowNanos = withFrameNanos { it }
+            val dtSec = ((nowNanos - lastNanos).coerceIn(1_000_000L, 50_000_000L)) / 1_000_000_000f
+            lastNanos = nowNanos
+            vm.orbitBy(deltaYawDeg = dtSec * 50f, deltaPitchDeg = 0f)
         }
     }
 
@@ -1650,7 +1657,11 @@ fun ModelEditor3DScreen(
             }
         }
 
-        ModalBottomSheet(onDismissRequest = { showLibrarySheet = false }) {
+        val librarySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showLibrarySheet = false },
+            sheetState = librarySheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1667,7 +1678,7 @@ fun ModelEditor3DScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(" Prompt-to-Voxel Forge (Offline 0 MB)", fontSize = 12.sp)
+                    Text(" Offline Prompt-to-Voxel Forge", fontSize = 12.sp)
                 }
 
                 Row(
@@ -1838,36 +1849,152 @@ fun ModelEditor3DScreen(
     if (showPromptForgeDialog) {
         var forgePrompt by remember { mutableStateOf(OfflinePromptForgeEngine.SAMPLE_PROMPTS.first()) }
         var forgeSeed by remember { mutableIntStateOf(0) }
+        var highDetail24 by remember { mutableStateOf(false) }
+        var autoWalkRig by remember { mutableStateOf(false) }
+        val previewHitCache = remember { ViewportHitCache() }
+        val livePreview = remember(forgePrompt, forgeSeed, highDetail24) {
+            OfflinePromptForgeEngine.forgeFromPrompt(
+                rawPrompt = forgePrompt,
+                variationSeed = forgeSeed,
+                highDetail24 = highDetail24
+            )
+        }
+        val activeTokens = remember(forgePrompt) {
+            forgePrompt.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }.toSet()
+        }
         AlertDialog(
             onDismissRequest = { showPromptForgeDialog = false },
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text("Offline Prompt-to-Voxel Forge", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Describe hero, mech, dragon, slime, sword, crystal or chest + style (cyber, frost, lava, shadow, royal, toxic).",
-                        fontSize = 11.sp,
-                        color = Color(0xFF94A3B8)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0B1220))
+                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VoxelPbrViewportCanvas(
+                            voxels = livePreview.voxels,
+                            gridSize = livePreview.gridSize,
+                            voxelMaterials = livePreview.materials,
+                            yawDeg = 35f,
+                            pitchDeg = 26f,
+                            zoom = 1.05f,
+                            depthPreview = false,
+                            showFloorGrid = true,
+                            hitCache = previewHitCache,
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF090D16))
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = livePreview.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = livePreview.summary,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF38BDF8),
+                                maxLines = 2
+                            )
+                            OutlinedButton(
+                                onClick = { forgeSeed++ }
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Text(" Variation #${forgeSeed + 1}", fontSize = 10.sp)
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = forgePrompt,
                         onValueChange = {
                             forgePrompt = it
                             forgeSeed = 0
                         },
-                        singleLine = true,
+                        minLines = 1,
+                        maxLines = 2,
                         label = { Text("Voxel Prompt") },
+                        trailingIcon = {
+                            if (forgePrompt.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        forgePrompt = ""
+                                        forgeSeed = 0
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear prompt", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        OfflinePromptForgeEngine.SAMPLE_PROMPTS.forEach { sample ->
+
+                    Text("1-Tap Subject", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OfflinePromptForgeEngine.SUBJECT_TAGS) { tag ->
+                            FilterChip(
+                                selected = tag in activeTokens,
+                                onClick = {
+                                    forgePrompt = OfflinePromptForgeEngine.toggleGroupTag(
+                                        forgePrompt, tag, OfflinePromptForgeEngine.SUBJECT_TAGS
+                                    )
+                                    forgeSeed = 0
+                                },
+                                label = { Text(tag.replaceFirstChar { it.uppercase() }, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    Text("Style & Parts", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OfflinePromptForgeEngine.STYLE_TAGS) { tag ->
+                            FilterChip(
+                                selected = tag in activeTokens,
+                                onClick = {
+                                    forgePrompt = OfflinePromptForgeEngine.toggleGroupTag(
+                                        forgePrompt, tag, OfflinePromptForgeEngine.STYLE_TAGS
+                                    )
+                                    forgeSeed = 0
+                                },
+                                label = { Text(tag.replaceFirstChar { it.uppercase() }, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                        items(OfflinePromptForgeEngine.GEAR_TAGS) { tag ->
+                            FilterChip(
+                                selected = tag in activeTokens,
+                                onClick = {
+                                    forgePrompt = OfflinePromptForgeEngine.toggleGroupTag(forgePrompt, tag, null)
+                                    forgeSeed = 0
+                                },
+                                label = { Text("+$tag", fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    Text("Quick Presets", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OfflinePromptForgeEngine.SAMPLE_PROMPTS) { sample ->
                             FilterChip(
                                 selected = forgePrompt.equals(sample, ignoreCase = true),
                                 onClick = {
@@ -1878,35 +2005,45 @@ fun ModelEditor3DScreen(
                             )
                         }
                     }
-                    Text(
-                        text = "Variation #${forgeSeed + 1} · Instant pure-Kotlin 3D + PBR sculpt",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF38BDF8)
-                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = !highDetail24,
+                            onClick = { highDetail24 = false },
+                            label = { Text("16³ Standard", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = highDetail24,
+                            onClick = { highDetail24 = true },
+                            label = { Text("24³ Beveled", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = autoWalkRig,
+                            onClick = { autoWalkRig = !autoWalkRig },
+                            label = { Text("Auto Walk Rig", fontSize = 10.sp) }
+                        )
+                    }
                 }
             },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { showPromptForgeDialog = false }) { Text("Cancel") }
-                    OutlinedButton(
-                        onClick = {
-                            forgeSeed++
-                            vm.forgeFromPrompt(forgePrompt, forgeSeed)
-                        }
-                    ) {
-                        Text("Re-roll")
-                    }
-                }
+                TextButton(onClick = { showPromptForgeDialog = false }) { Text("Cancel") }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        vm.forgeFromPrompt(forgePrompt, forgeSeed)
+                        vm.forgeFromPrompt(
+                            prompt = forgePrompt,
+                            variationSeed = forgeSeed,
+                            highDetail24 = highDetail24,
+                            autoWalkRig = autoWalkRig
+                        )
                         showPromptForgeDialog = false
                     }
                 ) {
-                    Text("Forge 3D")
+                    Text(if (autoWalkRig) "Apply + Walk Rig" else "Apply 3D Model")
                 }
             }
         )
@@ -2008,6 +2145,34 @@ private fun VoxelPbrViewportCanvas(
     hitCache: ViewportHitCache,
     modifier: Modifier = Modifier
 ) {
+    val reusablePath = remember { Path() }
+    val cornerX = remember { FloatArray(8) }
+    val cornerY = remember { FloatArray(8) }
+    val cornerD = remember { FloatArray(8) }
+    val viewDir = remember { floatArrayOf(0f, 0f, 1f) }
+    val keyLightDir = remember { normalize3(0.45f, 0.78f, 0.42f) }
+    val rimLightDir = remember { normalize3(-0.55f, 0.35f, -0.75f) }
+    val faceNormals = remember {
+        arrayOf(
+            intArrayOf(0, 1, 0),   // +Y top
+            intArrayOf(0, 0, 1),   // +Z front
+            intArrayOf(1, 0, 0),   // +X right
+            intArrayOf(0, 0, -1),  // -Z back
+            intArrayOf(-1, 0, 0),  // -X left
+            intArrayOf(0, -1, 0)   // -Y bottom
+        )
+    }
+    val faceVerts = remember {
+        arrayOf(
+            intArrayOf(3, 2, 6, 7),
+            intArrayOf(4, 5, 6, 7),
+            intArrayOf(1, 5, 6, 2),
+            intArrayOf(0, 1, 2, 3),
+            intArrayOf(0, 4, 7, 3),
+            intArrayOf(0, 1, 5, 4)
+        )
+    }
+
     Canvas(modifier = modifier) {
         val yawRad = Math.toRadians(yawDeg.toDouble()).toFloat()
         val pitchRad = Math.toRadians(pitchDeg.toDouble()).toFloat()
@@ -2031,6 +2196,15 @@ private fun VoxelPbrViewportCanvas(
             return Triple(centerX + rx * scale, centerY - ry * scale, depth)
         }
 
+        fun projectInto(wx: Float, wy: Float, wz: Float, idx: Int) {
+            val rx = wx * cosY - wz * sinY
+            val rz = wx * sinY + wz * cosY
+            val ry = wy * cosP - rz * sinP
+            cornerX[idx] = centerX + rx * scale
+            cornerY[idx] = centerY - ry * scale
+            cornerD[idx] = wy * sinP + rz * cosP
+        }
+
         if (showFloorGrid) {
             val floorCells = ArrayList<ProjectedFloorCell>(gridSize * gridSize)
             val lineColor = if (isolatedSliceY != null) {
@@ -2049,18 +2223,18 @@ private fun VoxelPbrViewportCanvas(
             }
             for (gx in 0 until gridSize) {
                 for (gz in 0 until gridSize) {
-                    val p0 = projectPoint(gx - half, activeGridY, gz - half)
-                    val p1 = projectPoint(gx + 1f - half, activeGridY, gz - half)
-                    val p2 = projectPoint(gx + 1f - half, activeGridY, gz + 1f - half)
-                    val p3 = projectPoint(gx - half, activeGridY, gz + 1f - half)
+                    projectInto(gx - half, activeGridY, gz - half, 0)
+                    projectInto(gx + 1f - half, activeGridY, gz - half, 1)
+                    projectInto(gx + 1f - half, activeGridY, gz + 1f - half, 2)
+                    projectInto(gx - half, activeGridY, gz + 1f - half, 3)
                     floorCells.add(
                         ProjectedFloorCell(
                             x = gx,
                             z = gz,
-                            p0 = Offset(p0.first, p0.second),
-                            p1 = Offset(p1.first, p1.second),
-                            p2 = Offset(p2.first, p2.second),
-                            p3 = Offset(p3.first, p3.second)
+                            p0 = Offset(cornerX[0], cornerY[0]),
+                            p1 = Offset(cornerX[1], cornerY[1]),
+                            p2 = Offset(cornerX[2], cornerY[2]),
+                            p3 = Offset(cornerX[3], cornerY[3])
                         )
                     )
                 }
@@ -2088,32 +2262,21 @@ private fun VoxelPbrViewportCanvas(
         }
         if (visibleGhosts.isNotEmpty() && !depthPreview) {
             val ghostFill = Color(0xFF38BDF8).copy(alpha = 0.14f)
-            val ghostCorners = Array(8) { Triple(0f, 0f, 0f) }
-            val gPath = Path()
             for (gv in visibleGhosts) {
                 val bx = gv.x - half
                 val by = gv.y.toFloat() + baseFloorY
                 val bz = gv.z - half
-                ghostCorners[0] = projectPoint(bx, by, bz)
-                ghostCorners[1] = projectPoint(bx + 1f, by, bz)
-                ghostCorners[2] = projectPoint(bx + 1f, by + 1f, bz)
-                ghostCorners[3] = projectPoint(bx, by + 1f, bz)
-                ghostCorners[4] = projectPoint(bx, by, bz + 1f)
-                ghostCorners[5] = projectPoint(bx + 1f, by, bz + 1f)
-                ghostCorners[6] = projectPoint(bx + 1f, by + 1f, bz + 1f)
-                ghostCorners[7] = projectPoint(bx, by + 1f, bz + 1f)
-                val top = intArrayOf(3, 2, 6, 7)
-                val c0 = ghostCorners[top[0]]
-                val c1 = ghostCorners[top[1]]
-                val c2 = ghostCorners[top[2]]
-                val c3 = ghostCorners[top[3]]
-                gPath.reset()
-                gPath.moveTo(c0.first, c0.second)
-                gPath.lineTo(c1.first, c1.second)
-                gPath.lineTo(c2.first, c2.second)
-                gPath.lineTo(c3.first, c3.second)
-                gPath.close()
-                drawPath(path = gPath, color = ghostFill)
+                projectInto(bx, by + 1f, bz, 0)
+                projectInto(bx + 1f, by + 1f, bz, 1)
+                projectInto(bx + 1f, by + 1f, bz + 1f, 2)
+                projectInto(bx, by + 1f, bz + 1f, 3)
+                reusablePath.reset()
+                reusablePath.moveTo(cornerX[0], cornerY[0])
+                reusablePath.lineTo(cornerX[1], cornerY[1])
+                reusablePath.lineTo(cornerX[2], cornerY[2])
+                reusablePath.lineTo(cornerX[3], cornerY[3])
+                reusablePath.close()
+                drawPath(path = reusablePath, color = ghostFill)
             }
         }
 
@@ -2122,22 +2285,21 @@ private fun VoxelPbrViewportCanvas(
             val underLayer = voxels.filter { it.y == isolatedSliceY - 1 }
             if (underLayer.isNotEmpty()) {
                 val underFill = Color(0xFF94A3B8).copy(alpha = 0.18f)
-                val uPath = Path()
                 for (uv in underLayer) {
                     val bx = uv.x - half
                     val by = uv.y.toFloat() + baseFloorY + 1f
                     val bz = uv.z - half
-                    val c0 = projectPoint(bx, by, bz)
-                    val c1 = projectPoint(bx + 1f, by, bz)
-                    val c2 = projectPoint(bx + 1f, by, bz + 1f)
-                    val c3 = projectPoint(bx, by, bz + 1f)
-                    uPath.reset()
-                    uPath.moveTo(c0.first, c0.second)
-                    uPath.lineTo(c1.first, c1.second)
-                    uPath.lineTo(c2.first, c2.second)
-                    uPath.lineTo(c3.first, c3.second)
-                    uPath.close()
-                    drawPath(path = uPath, color = underFill)
+                    projectInto(bx, by, bz, 0)
+                    projectInto(bx + 1f, by, bz, 1)
+                    projectInto(bx + 1f, by, bz + 1f, 2)
+                    projectInto(bx, by, bz + 1f, 3)
+                    reusablePath.reset()
+                    reusablePath.moveTo(cornerX[0], cornerY[0])
+                    reusablePath.lineTo(cornerX[1], cornerY[1])
+                    reusablePath.lineTo(cornerX[2], cornerY[2])
+                    reusablePath.lineTo(cornerX[3], cornerY[3])
+                    reusablePath.close()
+                    drawPath(path = reusablePath, color = underFill)
                 }
             }
         }
@@ -2153,44 +2315,23 @@ private fun VoxelPbrViewportCanvas(
             return@Canvas
         }
 
-        val viewDir = floatArrayOf(0f, 0f, 1f)
-        val keyLightDir = normalize3(0.45f, 0.78f, 0.42f)
-        val rimLightDir = normalize3(-0.55f, 0.35f, -0.75f)
-        val faceNormals = arrayOf(
-            intArrayOf(0, 1, 0),   // +Y top
-            intArrayOf(0, 0, 1),   // +Z front
-            intArrayOf(1, 0, 0),   // +X right
-            intArrayOf(0, 0, -1),  // -Z back
-            intArrayOf(-1, 0, 0),  // -X left
-            intArrayOf(0, -1, 0)   // -Y bottom
-        )
-        val faceVerts = arrayOf(
-            intArrayOf(3, 2, 6, 7),
-            intArrayOf(4, 5, 6, 7),
-            intArrayOf(1, 5, 6, 2),
-            intArrayOf(0, 1, 2, 3),
-            intArrayOf(0, 4, 7, 3),
-            intArrayOf(0, 1, 5, 4)
-        )
-
         val facesToDraw = ArrayList<ProjectedVoxelFace>(activeVoxels.size * 3)
         var minDepth = Float.MAX_VALUE
         var maxDepth = -Float.MAX_VALUE
-        val corners = Array(8) { Triple(0f, 0f, 0f) }
 
         for (v in activeVoxels) {
             val bx = v.x - half
             val by = v.y.toFloat() + baseFloorY
             val bz = v.z - half
 
-            corners[0] = projectPoint(bx, by, bz)
-            corners[1] = projectPoint(bx + 1f, by, bz)
-            corners[2] = projectPoint(bx + 1f, by + 1f, bz)
-            corners[3] = projectPoint(bx, by + 1f, bz)
-            corners[4] = projectPoint(bx, by, bz + 1f)
-            corners[5] = projectPoint(bx + 1f, by, bz + 1f)
-            corners[6] = projectPoint(bx + 1f, by + 1f, bz + 1f)
-            corners[7] = projectPoint(bx, by + 1f, bz + 1f)
+            projectInto(bx, by, bz, 0)
+            projectInto(bx + 1f, by, bz, 1)
+            projectInto(bx + 1f, by + 1f, bz, 2)
+            projectInto(bx, by + 1f, bz, 3)
+            projectInto(bx, by, bz + 1f, 4)
+            projectInto(bx + 1f, by, bz + 1f, 5)
+            projectInto(bx + 1f, by + 1f, bz + 1f, 6)
+            projectInto(bx, by + 1f, bz + 1f, 7)
 
             val mat = voxelMaterials.materialFor(v.colorArgb)
             val rawBaseColor = Color(v.colorArgb)
@@ -2221,11 +2362,11 @@ private fun VoxelPbrViewportCanvas(
                 if (viewNz <= 0f) continue
 
                 val vIdx = faceVerts[fIdx]
-                val c0 = corners[vIdx[0]]
-                val c1 = corners[vIdx[1]]
-                val c2 = corners[vIdx[2]]
-                val c3 = corners[vIdx[3]]
-                val avgDepth = (c0.third + c1.third + c2.third + c3.third) * 0.25f
+                val i0 = vIdx[0]
+                val i1 = vIdx[1]
+                val i2 = vIdx[2]
+                val i3 = vIdx[3]
+                val avgDepth = (cornerD[i0] + cornerD[i1] + cornerD[i2] + cornerD[i3]) * 0.25f
                 if (avgDepth < minDepth) minDepth = avgDepth
                 if (avgDepth > maxDepth) maxDepth = avgDepth
 
@@ -2253,10 +2394,10 @@ private fun VoxelPbrViewportCanvas(
                         ny = n[1],
                         nz = n[2],
                         depth = avgDepth,
-                        p0 = Offset(c0.first, c0.second),
-                        p1 = Offset(c1.first, c1.second),
-                        p2 = Offset(c2.first, c2.second),
-                        p3 = Offset(c3.first, c3.second),
+                        p0 = Offset(cornerX[i0], cornerY[i0]),
+                        p1 = Offset(cornerX[i1], cornerY[i1]),
+                        p2 = Offset(cornerX[i2], cornerY[i2]),
+                        p3 = Offset(cornerX[i3], cornerY[i3]),
                         fillColor = shaded
                     )
                 )
@@ -2267,7 +2408,6 @@ private fun VoxelPbrViewportCanvas(
         hitCache.faces = facesToDraw
 
         val span = max(0.01f, maxDepth - minDepth)
-        val path = Path()
 
         for (face in facesToDraw) {
             val fill = if (depthPreview) {
@@ -2277,28 +2417,27 @@ private fun VoxelPbrViewportCanvas(
             } else {
                 face.fillColor
             }
-            path.reset()
-            path.moveTo(face.p0.x, face.p0.y)
-            path.lineTo(face.p1.x, face.p1.y)
-            path.lineTo(face.p2.x, face.p2.y)
-            path.lineTo(face.p3.x, face.p3.y)
-            path.close()
-            drawPath(path = path, color = fill)
+            reusablePath.reset()
+            reusablePath.moveTo(face.p0.x, face.p0.y)
+            reusablePath.lineTo(face.p1.x, face.p1.y)
+            reusablePath.lineTo(face.p2.x, face.p2.y)
+            reusablePath.lineTo(face.p3.x, face.p3.y)
+            reusablePath.close()
+            drawPath(path = reusablePath, color = fill)
         }
 
         pendingBoxAnchor?.let { anchor ->
             val ax = anchor.first - half
             val ay = anchor.second.toFloat() + baseFloorY
             val az = anchor.third - half
-            val ac = Array(8) { Triple(0f, 0f, 0f) }
-            ac[0] = projectPoint(ax, ay, az)
-            ac[1] = projectPoint(ax + 1f, ay, az)
-            ac[2] = projectPoint(ax + 1f, ay + 1f, az)
-            ac[3] = projectPoint(ax, ay + 1f, az)
-            ac[4] = projectPoint(ax, ay, az + 1f)
-            ac[5] = projectPoint(ax + 1f, ay, az + 1f)
-            ac[6] = projectPoint(ax + 1f, ay + 1f, az + 1f)
-            ac[7] = projectPoint(ax, ay + 1f, az + 1f)
+            projectInto(ax, ay, az, 0)
+            projectInto(ax + 1f, ay, az, 1)
+            projectInto(ax + 1f, ay + 1f, az, 2)
+            projectInto(ax, ay + 1f, az, 3)
+            projectInto(ax, ay, az + 1f, 4)
+            projectInto(ax + 1f, ay, az + 1f, 5)
+            projectInto(ax + 1f, ay + 1f, az + 1f, 6)
+            projectInto(ax, ay + 1f, az + 1f, 7)
             val edges = arrayOf(
                 0 to 1, 1 to 2, 2 to 3, 3 to 0,
                 4 to 5, 5 to 6, 6 to 7, 7 to 4,
@@ -2307,8 +2446,8 @@ private fun VoxelPbrViewportCanvas(
             for ((i0, i1) in edges) {
                 drawLine(
                     color = Color(0xFFF59E0B),
-                    start = Offset(ac[i0].first, ac[i0].second),
-                    end = Offset(ac[i1].first, ac[i1].second),
+                    start = Offset(cornerX[i0], cornerY[i0]),
+                    end = Offset(cornerX[i1], cornerY[i1]),
                     strokeWidth = 3f
                 )
             }
@@ -2345,7 +2484,7 @@ private fun shadePbrFace(
     val shininess = 4f + (1f - roughness) * 88f
     val specLobe = ndoth.pow(shininess) * (1.15f - roughness * 0.82f)
 
-    val diffuseEnergy = (1f - metallic * 0.72f) * (0.28f + 0.75f * ndotl)
+    val diffuseEnergy = (1f - metallic * 0.48f) * (0.40f + 0.68f * ndotl)
     val diffuseColor = Color(
         red = (baseColor.red * diffuseEnergy).coerceIn(0f, 1f),
         green = (baseColor.green * diffuseEnergy).coerceIn(0f, 1f),
@@ -2355,8 +2494,8 @@ private fun shadePbrFace(
     val rimColor = Color(0xFF38BDF8)
     val emissiveBoost = emissive.coerceIn(0f, 1f) * 0.85f
 
-    val outR = (diffuseColor.red + specTint.red * specLobe * (0.35f + metallic * 0.75f) + rimColor.red * ndotRim * 0.16f + baseColor.red * emissiveBoost).coerceIn(0f, 1f)
-    val outG = (diffuseColor.green + specTint.green * specLobe * (0.35f + metallic * 0.75f) + rimColor.green * ndotRim * 0.16f + baseColor.green * emissiveBoost).coerceIn(0f, 1f)
-    val outB = (diffuseColor.blue + specTint.blue * specLobe * (0.35f + metallic * 0.75f) + rimColor.blue * ndotRim * 0.16f + baseColor.blue * emissiveBoost).coerceIn(0f, 1f)
+    val outR = (diffuseColor.red + specTint.red * specLobe * (0.35f + metallic * 0.70f) + rimColor.red * ndotRim * 0.22f + baseColor.red * emissiveBoost).coerceIn(0f, 1f)
+    val outG = (diffuseColor.green + specTint.green * specLobe * (0.35f + metallic * 0.70f) + rimColor.green * ndotRim * 0.22f + baseColor.green * emissiveBoost).coerceIn(0f, 1f)
+    val outB = (diffuseColor.blue + specTint.blue * specLobe * (0.35f + metallic * 0.70f) + rimColor.blue * ndotRim * 0.22f + baseColor.blue * emissiveBoost).coerceIn(0f, 1f)
     return Color(outR, outG, outB, 1f)
 }

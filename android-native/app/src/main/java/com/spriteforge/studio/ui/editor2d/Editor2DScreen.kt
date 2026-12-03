@@ -80,6 +80,9 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Redo
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -112,6 +115,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -133,14 +138,20 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.net.Uri
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.io.File
+import kotlinx.coroutines.launch
 import com.spriteforge.studio.data.local.CanvasBackgroundStyle
 import com.spriteforge.studio.domain.model.BayerPattern
 import com.spriteforge.studio.domain.model.BuiltInPalettes
@@ -158,12 +169,14 @@ import com.spriteforge.studio.domain.model.ShadeDirection
 import com.spriteforge.studio.domain.model.SpriteExportScale
 import com.spriteforge.studio.domain.model.SymmetryAxis
 import com.spriteforge.studio.engine.audio.ChiptuneSfxPreset
+import com.spriteforge.studio.engine.canvas2d.AutoShadeEngine
 import com.spriteforge.studio.engine.canvas2d.AutoShadeLightAngle
 import com.spriteforge.studio.engine.canvas2d.FactionColorGene
 import com.spriteforge.studio.engine.canvas2d.GearHeadPreset
 import com.spriteforge.studio.engine.canvas2d.GearWeaponPreset
 import com.spriteforge.studio.engine.canvas2d.PhotoPixelMode
 import com.spriteforge.studio.engine.canvas2d.PhotoToPixelConfig
+import com.spriteforge.studio.engine.canvas2d.PixelRasterizer
 import com.spriteforge.studio.engine.canvas2d.ProceduralMotionPreset
 import com.spriteforge.studio.engine.canvas2d.ProceduralVfxPreset
 import com.spriteforge.studio.engine.canvas2d.ShatterStyle
@@ -190,6 +203,8 @@ fun Editor2DScreen(
     val state by vm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
 
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showPaletteDrawer by remember { mutableStateOf(false) }
@@ -289,6 +304,17 @@ fun Editor2DScreen(
     ) { uri ->
         if (uri != null) {
             vm.convertPhotoUriToPixelLayer(uri, selectedPhotoConfig, replaceLayer = photoReplaceLayer)
+        }
+    }
+
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val takeCameraSnapLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && capturedUri != null) {
+            vm.convertPhotoUriToPixelLayer(capturedUri, selectedPhotoConfig, replaceLayer = photoReplaceLayer)
         }
     }
 
@@ -1260,7 +1286,11 @@ fun Editor2DScreen(
 
     if (showLayersSheet) {
         val currentFrame = state.project.frames.getOrNull(state.activeFrameIndex)
-        ModalBottomSheet(onDismissRequest = { showLayersSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showLayersSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1496,7 +1526,11 @@ fun Editor2DScreen(
 
     if (showOnionSkinSheet) {
         val onion = state.onionSkinSettings
-        ModalBottomSheet(onDismissRequest = { showOnionSkinSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showOnionSkinSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1767,7 +1801,11 @@ fun Editor2DScreen(
             }
         }
 
-        ModalBottomSheet(onDismissRequest = { showProjectsSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showProjectsSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1918,7 +1956,11 @@ fun Editor2DScreen(
 
     if (showPreferencesSheet) {
         val prefs = state.preferences
-        ModalBottomSheet(onDismissRequest = { showPreferencesSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPreferencesSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2011,7 +2053,11 @@ fun Editor2DScreen(
 
     if (showReferenceSheet) {
         val hasRef = state.referenceBitmap != null
-        ModalBottomSheet(onDismissRequest = { showReferenceSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showReferenceSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2113,7 +2159,11 @@ fun Editor2DScreen(
         var heightText by remember(state.project.height) { mutableStateOf(state.project.height.toString()) }
         var selectedAnchor by remember { mutableStateOf(CanvasAnchor.CENTER) }
 
-        ModalBottomSheet(onDismissRequest = { showResizeSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showResizeSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2240,7 +2290,11 @@ fun Editor2DScreen(
             }
         }
 
-        ModalBottomSheet(onDismissRequest = { showSheetInspector = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSheetInspector = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2522,7 +2576,11 @@ fun Editor2DScreen(
         var shadeDither by remember { mutableStateOf(true) }
         var shadeLockPalette by remember { mutableStateOf(true) }
 
-        ModalBottomSheet(onDismissRequest = { showCleanupFxSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCleanupFxSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2684,7 +2742,11 @@ fun Editor2DScreen(
             mutableIntStateOf(usedColors.firstOrNull() ?: state.activeColor)
         }
 
-        ModalBottomSheet(onDismissRequest = { showPaletteToolsSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPaletteToolsSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2946,7 +3008,11 @@ fun Editor2DScreen(
         var socketX by remember(state.activeFrameIndex, canvasW) { mutableIntStateOf(canvasW / 2) }
         var socketY by remember(state.activeFrameIndex, canvasH) { mutableIntStateOf(canvasH / 2) }
 
-        ModalBottomSheet(onDismissRequest = { showRigBoundsSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showRigBoundsSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3317,7 +3383,19 @@ fun Editor2DScreen(
 
     if (showProceduralGenSheet) {
         var appendGenerated by remember { mutableStateOf(true) }
-        ModalBottomSheet(onDismissRequest = { showProceduralGenSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val activeFrameHasPixels = remember(state.activeFrameIndex, state.revisionTick) {
+            val activeFrame = state.project.frames.getOrNull(state.activeFrameIndex)
+            activeFrame != null && PixelRasterizer.findContentBounds(
+                listOf(activeFrame),
+                state.project.width,
+                state.project.height
+            ) != null
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showProceduralGenSheet = false },
+            sheetState = sheetState
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3330,20 +3408,15 @@ fun Editor2DScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Procedural Motion & VFX Generator", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Procedural Motion & VFX Lab", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     FilterChip(
                         selected = appendGenerated,
                         onClick = { appendGenerated = !appendGenerated },
                         label = { Text(if (appendGenerated) "Append Clip" else "Replace All", fontSize = 11.sp) }
                     )
                 }
-                Text(
-                    text = "Offline Prompt Forge, Photo/Sketch converter, tagged motions & VFX overlays.",
-                    fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
-                )
 
-                Text("Offline Smart Generators (0 MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                Text("Quick Create & Shade (Offline)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -3355,7 +3428,7 @@ fun Editor2DScreen(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Prompt → Sprite", fontSize = 11.sp)
+                        Text("Prompt → Sprite", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
@@ -3364,32 +3437,59 @@ fun Editor2DScreen(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Photo / Sketch", fontSize = 11.sp)
+                        Text("Photo / Camera", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
-
-                HorizontalDivider(color = Color(0xFF1E293B))
-
-                Text("Character Motion from Active Frame", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ProceduralMotionPreset.entries.forEach { preset ->
-                        Button(
-                            onClick = {
-                                vm.generateProceduralMotion(preset, appendFrames = appendGenerated)
-                                showProceduralGenSheet = false
-                            }
-                        ) {
-                            Text(preset.label, fontSize = 11.sp)
-                        }
+                    OutlinedButton(
+                        enabled = activeFrameHasPixels,
+                        onClick = {
+                            vm.applyAutoShade()
+                            showProceduralGenSheet = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("1-Tap Auto-Shade", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            vm.forgeSpriteFromPrompt(
+                                prompt = "royal knight crown shield sword",
+                                variationSeed = 0,
+                                replaceLayer = true,
+                                autoShade = true,
+                                addOutline = true
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Starter Hero", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+
+                if (!activeFrameHasPixels) {
+                    Surface(
+                        color = Color(0xFF0F172A),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                    ) {
+                        Text(
+                            text = "Active frame is blank. Tap Prompt → Sprite, Photo / Camera, or Starter Hero above to unlock Character Motion, Puppet, Shatter & Gear — or pick any Looping VFX below.",
+                            fontSize = 11.sp,
+                            color = Color(0xFFFBBF24),
+                            modifier = Modifier.padding(10.dp)
+                        )
                     }
                 }
 
                 HorizontalDivider(color = Color(0xFF1E293B))
 
-                Text("Looping Pixel VFX Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                Text("Looping Pixel VFX (Instant)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -3401,7 +3501,32 @@ fun Editor2DScreen(
                                 showProceduralGenSheet = false
                             }
                         ) {
-                            Text("${preset.label} (${preset.frameCount}f)", fontSize = 11.sp)
+                            Text("${preset.label} (${preset.frameCount}f)", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text(
+                    text = if (activeFrameHasPixels) "Character Motion from Active Frame" else "Character Motion (Needs Sprite)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFCBD5E1)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ProceduralMotionPreset.entries.forEach { preset ->
+                        Button(
+                            enabled = activeFrameHasPixels,
+                            onClick = {
+                                vm.generateProceduralMotion(preset, appendFrames = appendGenerated)
+                                showProceduralGenSheet = false
+                            }
+                        ) {
+                            Text(preset.label, fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -3425,12 +3550,13 @@ fun Editor2DScreen(
                 ) {
                     SmearDirection.entries.forEach { dir ->
                         OutlinedButton(
+                            enabled = activeFrameHasPixels,
                             onClick = {
                                 vm.generateSmearFrame(dir)
                                 showProceduralGenSheet = false
                             }
                         ) {
-                            Text(dir.label, fontSize = 11.sp)
+                            Text(dir.label, fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -3439,6 +3565,7 @@ fun Editor2DScreen(
 
                 Text("Finger-Path Puppet Choreographer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
                 Button(
+                    enabled = activeFrameHasPixels,
                     onClick = {
                         puppetAppendMode = appendGenerated
                         showProceduralGenSheet = false
@@ -3458,6 +3585,7 @@ fun Editor2DScreen(
                 ) {
                     ShatterStyle.entries.forEach { style ->
                         OutlinedButton(
+                            enabled = activeFrameHasPixels,
                             onClick = {
                                 vm.generateShatterAnimation(style, appendFrames = appendGenerated)
                                 showProceduralGenSheet = false
@@ -3515,6 +3643,7 @@ fun Editor2DScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
+                        enabled = activeFrameHasPixels,
                         onClick = {
                             vm.applySwapGearVariant(selGene, selHead, selWeapon, appendFrames = appendGenerated)
                             showProceduralGenSheet = false
@@ -3524,6 +3653,7 @@ fun Editor2DScreen(
                         Text("Spawn Variant", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                     Button(
+                        enabled = activeFrameHasPixels,
                         onClick = {
                             vm.generateSwapGearSquad(appendFrames = appendGenerated)
                             showProceduralGenSheet = false
@@ -4149,16 +4279,46 @@ fun Editor2DScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPhotoPixelDialog = false }) { Text("Cancel") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showPhotoPixelDialog = false }) { Text("Cancel") }
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoPixelDialog = false
+                            photoToPixelLauncher.launch(arrayOf("image/*"))
+                        }
+                    ) {
+                        Text("Gallery")
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showPhotoPixelDialog = false
-                        photoToPixelLauncher.launch(arrayOf("image/*"))
+                        runCatching {
+                            val snapDir = File(context.cacheDir, "camera_snap").apply { mkdirs() }
+                            snapDir.listFiles()?.forEach { oldFile ->
+                                if (System.currentTimeMillis() - oldFile.lastModified() > 600_000L) {
+                                    oldFile.delete()
+                                }
+                            }
+                            val snapFile = File(snapDir, "snap_${System.currentTimeMillis()}.jpg")
+                            val contentUri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                snapFile
+                            )
+                            pendingCameraUri = contentUri
+                            takeCameraSnapLauncher.launch(contentUri)
+                        }.onFailure { err ->
+                            pendingCameraUri = null
+                            uiScope.launch {
+                                snackbarHostState.showSnackbar(err.message ?: "No camera app available")
+                            }
+                        }
                     }
                 ) {
-                    Text("Pick Photo / Sketch")
+                    Text("Snap Camera")
                 }
             }
         )
@@ -4168,36 +4328,165 @@ fun Editor2DScreen(
         var forgePrompt by remember { mutableStateOf(OfflinePromptForgeEngine.SAMPLE_PROMPTS.first()) }
         var forgeSeed by remember { mutableIntStateOf(0) }
         var replaceActiveLayer by remember { mutableStateOf(true) }
+        var autoShadePreview by remember { mutableStateOf(true) }
+        var addOutlinePreview by remember { mutableStateOf(true) }
+        val previewW = state.project.width.coerceIn(16, 64)
+        val previewH = state.project.height.coerceIn(16, 64)
+        val previewData = remember(forgePrompt, forgeSeed, autoShadePreview, addOutlinePreview, previewW, previewH) {
+            val forged = OfflinePromptForgeEngine.forgeFromPrompt(forgePrompt, forgeSeed)
+            val px = OfflinePromptForgeEngine.projectVoxelsTo2DSprite(forged, previewW, previewH)
+            if (autoShadePreview) {
+                val sd = AutoShadeEngine.generateAutoShadeDeltas(
+                    pixels = px,
+                    width = previewW,
+                    height = previewH,
+                    lightAngle = AutoShadeLightAngle.TOP_LEFT,
+                    intensity = 0.6f,
+                    addRimHighlight = true,
+                    ditherTransition = true,
+                    palette = forged.palette,
+                    lockToPalette = false
+                )
+                for (d in sd) px[d.index] = d.newColor
+            }
+            if (addOutlinePreview) {
+                val od = PixelRasterizer.generateChromaticOutline(px, previewW, previewH)
+                for (d in od) px[d.index] = d.newColor
+            }
+            val bmp = Bitmap.createBitmap(px, previewW, previewH, Bitmap.Config.ARGB_8888)
+            forged to bmp
+        }
+        val activeTokens = remember(forgePrompt) {
+            forgePrompt.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }.toSet()
+        }
         AlertDialog(
             onDismissRequest = { showPromptForge2DDialog = false },
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text("Offline Prompt-to-Sprite Forge", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Instant zero-model procedural sprite generator (knight, mech, dragon, slime, sword, crystal, chest).",
-                        fontSize = 11.sp,
-                        color = Color(0xFF94A3B8)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0B1220))
+                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            bitmap = previewData.second.asImageBitmap(),
+                            contentDescription = "Live Sprite Preview",
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF090D16))
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = previewData.first.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${previewData.first.theme.label} · ${previewData.first.archetype.label}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF38BDF8),
+                                maxLines = 2
+                            )
+                            OutlinedButton(
+                                onClick = { forgeSeed++ }
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Text(" Variation #${forgeSeed + 1}", fontSize = 10.sp)
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = forgePrompt,
                         onValueChange = {
                             forgePrompt = it
                             forgeSeed = 0
                         },
-                        singleLine = true,
+                        minLines = 1,
+                        maxLines = 2,
                         label = { Text("Sprite Prompt") },
+                        trailingIcon = {
+                            if (forgePrompt.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        forgePrompt = ""
+                                        forgeSeed = 0
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear prompt", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        OfflinePromptForgeEngine.SAMPLE_PROMPTS.forEach { sample ->
+
+                    Text("1-Tap Subject", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OfflinePromptForgeEngine.SUBJECT_TAGS) { tag ->
+                            FilterChip(
+                                selected = tag in activeTokens,
+                                onClick = {
+                                    forgePrompt = OfflinePromptForgeEngine.toggleGroupTag(
+                                        forgePrompt, tag, OfflinePromptForgeEngine.SUBJECT_TAGS
+                                    )
+                                    forgeSeed = 0
+                                },
+                                label = { Text(tag.replaceFirstChar { it.uppercase() }, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    Text("Style & Gear", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OfflinePromptForgeEngine.STYLE_TAGS) { tag ->
+                            FilterChip(
+                                selected = tag in activeTokens,
+                                onClick = {
+                                    forgePrompt = OfflinePromptForgeEngine.toggleGroupTag(
+                                        forgePrompt, tag, OfflinePromptForgeEngine.STYLE_TAGS
+                                    )
+                                    forgeSeed = 0
+                                },
+                                label = { Text(tag.replaceFirstChar { it.uppercase() }, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                        items(OfflinePromptForgeEngine.GEAR_TAGS) { tag ->
+                            FilterChip(
+                                selected = tag in activeTokens,
+                                onClick = {
+                                    forgePrompt = OfflinePromptForgeEngine.toggleGroupTag(forgePrompt, tag, null)
+                                    forgeSeed = 0
+                                },
+                                label = { Text("+${tag}", fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    Text("Quick Presets", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OfflinePromptForgeEngine.SAMPLE_PROMPTS) { sample ->
                             FilterChip(
                                 selected = forgePrompt.equals(sample, ignoreCase = true),
                                 onClick = {
@@ -4208,34 +4497,46 @@ fun Editor2DScreen(
                             )
                         }
                     }
-                    FilterChip(
-                        selected = replaceActiveLayer,
-                        onClick = { replaceActiveLayer = !replaceActiveLayer },
-                        label = { Text(if (replaceActiveLayer) "Replace Active Layer" else "Overlay on Layer", fontSize = 10.sp) }
-                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = autoShadePreview,
+                            onClick = { autoShadePreview = !autoShadePreview },
+                            label = { Text("Auto-Shade", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = addOutlinePreview,
+                            onClick = { addOutlinePreview = !addOutlinePreview },
+                            label = { Text("Outline", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = replaceActiveLayer,
+                            onClick = { replaceActiveLayer = !replaceActiveLayer },
+                            label = { Text(if (replaceActiveLayer) "Replace Layer" else "Overlay", fontSize = 10.sp) }
+                        )
+                    }
                 }
             },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { showPromptForge2DDialog = false }) { Text("Cancel") }
-                    OutlinedButton(
-                        onClick = {
-                            forgeSeed++
-                            vm.forgeSpriteFromPrompt(forgePrompt, forgeSeed, replaceLayer = replaceActiveLayer)
-                        }
-                    ) {
-                        Text("Re-roll")
-                    }
-                }
+                TextButton(onClick = { showPromptForge2DDialog = false }) { Text("Cancel") }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        vm.forgeSpriteFromPrompt(forgePrompt, forgeSeed, replaceLayer = replaceActiveLayer)
+                        vm.forgeSpriteFromPrompt(
+                            prompt = forgePrompt,
+                            variationSeed = forgeSeed,
+                            replaceLayer = replaceActiveLayer,
+                            autoShade = autoShadePreview,
+                            addOutline = addOutlinePreview
+                        )
                         showPromptForge2DDialog = false
                     }
                 ) {
-                    Text("Forge Sprite")
+                    Text("Apply to Canvas")
                 }
             }
         )

@@ -660,7 +660,9 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
     fun forgeSpriteFromPrompt(
         prompt: String,
         variationSeed: Int = 0,
-        replaceLayer: Boolean = false
+        replaceLayer: Boolean = false,
+        autoShade: Boolean = false,
+        addOutline: Boolean = false
     ) {
         commitFloatingSelection()
         val st = _uiState.value
@@ -668,7 +670,35 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         val w = st.project.width
         val h = st.project.height
         val forged = OfflinePromptForgeEngine.forgeFromPrompt(prompt, variationSeed)
-        val spritePixels = OfflinePromptForgeEngine.projectVoxelsTo2DSprite(forged, w, h)
+        var spritePixels = OfflinePromptForgeEngine.projectVoxelsTo2DSprite(forged, w, h)
+        val mergedPalette = (forged.palette + st.project.palette).distinct().take(48)
+
+        if (autoShade) {
+            val shadeDeltas = AutoShadeEngine.generateAutoShadeDeltas(
+                pixels = spritePixels,
+                width = w,
+                height = h,
+                lightAngle = AutoShadeLightAngle.TOP_LEFT,
+                intensity = 0.6f,
+                addRimHighlight = true,
+                ditherTransition = true,
+                palette = mergedPalette,
+                lockToPalette = false
+            )
+            for (sd in shadeDeltas) {
+                spritePixels[sd.index] = sd.newColor
+            }
+        }
+        if (addOutline) {
+            val outlineDeltas = PixelRasterizer.generateChromaticOutline(
+                pixels = spritePixels,
+                width = w,
+                height = h
+            )
+            for (od in outlineDeltas) {
+                spritePixels[od.index] = od.newColor
+            }
+        }
 
         val deltas = ArrayList<PixelDelta>(w * h / 2)
         for (i in layer.pixels.indices) {
@@ -682,7 +712,6 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         if (deltas.isNotEmpty()) {
             history.push(PixelStrokeCommand(st.activeFrameIndex, st.activeLayerIndex, deltas))
         }
-        val mergedPalette = (forged.palette + st.project.palette).distinct().take(48)
         StudioBridge.updateSharedPalette(mergedPalette)
         _uiState.update { cur ->
             cur.copy(
@@ -840,6 +869,10 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         commitFloatingSelection()
         val st = _uiState.value
         val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        if (PixelRasterizer.findContentBounds(listOf(sourceFrame), st.project.width, st.project.height) == null) {
+            _uiState.update { it.copy(statusBanner = "Draw a sprite or use Prompt → Sprite first") }
+            return
+        }
         val generated = ProceduralVfxGenerator.generateMotionFramesFromSource(
             sourceFrame = sourceFrame,
             width = st.project.width,
@@ -900,6 +933,10 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         commitFloatingSelection()
         val st = _uiState.value
         val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        if (PixelRasterizer.findContentBounds(listOf(sourceFrame), st.project.width, st.project.height) == null) {
+            _uiState.update { it.copy(statusBanner = "Draw a sprite or use Prompt → Sprite first") }
+            return
+        }
         val smearFrame = ProceduralVfxGenerator.generateSmearFrameFromSource(
             sourceFrame = sourceFrame,
             width = st.project.width,
@@ -986,6 +1023,10 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         commitFloatingSelection()
         val st = _uiState.value
         val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        if (PixelRasterizer.findContentBounds(listOf(sourceFrame), st.project.width, st.project.height) == null) {
+            _uiState.update { it.copy(statusBanner = "Spawn or draw a base character sprite first") }
+            return
+        }
         val variant = SwapGearGeneticsEngine.generateSingleVariant(
             sourceFrame = sourceFrame,
             width = st.project.width,
@@ -1006,6 +1047,10 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         commitFloatingSelection()
         val st = _uiState.value
         val sourceFrame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        if (PixelRasterizer.findContentBounds(listOf(sourceFrame), st.project.width, st.project.height) == null) {
+            _uiState.update { it.copy(statusBanner = "Spawn or draw a base character sprite first") }
+            return
+        }
         val squad = SwapGearGeneticsEngine.generateSquadBatch(
             sourceFrame = sourceFrame,
             width = st.project.width,

@@ -1102,24 +1102,47 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadSampleBot() = loadTemplate(VoxelTemplates.HERO_BOT)
 
-    fun forgeFromPrompt(prompt: String, variationSeed: Int = 0) {
-        val forged = OfflinePromptForgeEngine.forgeFromPrompt(prompt, variationSeed)
+    fun forgeFromPrompt(
+        prompt: String,
+        variationSeed: Int = 0,
+        highDetail24: Boolean = false,
+        autoWalkRig: Boolean = false
+    ) {
+        val forged = OfflinePromptForgeEngine.forgeFromPrompt(
+            rawPrompt = prompt,
+            variationSeed = variationSeed,
+            highDetail24 = highDetail24
+        )
         playbackJob?.cancel()
         autoSaveJob?.cancel()
         pushUndoSnapshot()
         StudioBridge.updateSharedMaterials(forged.materials)
-        val firstPose = VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, forged.voxels)
+        val poses = if (autoWalkRig && forged.voxels.isNotEmpty()) {
+            VoxelAutoRigEngine.generateMotionRig(
+                voxels = forged.voxels,
+                gridSize = forged.gridSize,
+                preset = VoxelMotionPreset.WALK_CYCLE,
+                intensity = _uiState.value.motionIntensity
+            ).ifEmpty {
+                listOf(VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, forged.voxels))
+            }
+        } else {
+            listOf(VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, forged.voxels))
+        }
+        val firstVoxels = poses.first().voxels
         val firstColor = forged.palette.firstOrNull()?.normalizedVoxelColor()
             ?: _uiState.value.selectedMaterialColor
+        val rigTag = if (autoWalkRig) " · ${poses.size}-Pose Walk Rig" else ""
         _uiState.update { st ->
             st.copy(
                 projectId = UUID.randomUUID().toString(),
                 projectName = forged.title,
                 projectTags = listOf("forge", forged.archetype.name.lowercase()),
                 gridSize = forged.gridSize,
-                voxels = forged.voxels,
-                keyframes = listOf(firstPose),
+                voxels = firstVoxels,
+                keyframes = poses,
                 activeKeyframeIndex = 0,
+                activeMotionPreset = if (autoWalkRig) VoxelMotionPreset.WALK_CYCLE else null,
                 isPlayingAnimation = false,
                 voxelMaterials = forged.materials,
                 palette = (forged.palette + BuiltInPalettes.ENDESGA32.colors).distinct().take(48),
@@ -1132,10 +1155,13 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
                 cameraZoom = 1.0f,
                 canUndo = undoStack.isNotEmpty(),
-                statusMessage = "Forged ${forged.summary}"
+                statusMessage = "Forged ${forged.summary}$rigTag"
             )
         }
         saveProjectImmediately()
+        if (autoWalkRig && poses.size > 1) {
+            toggleAnimationPlayback()
+        }
     }
 
     fun rotateModelY90() {

@@ -116,6 +116,12 @@ fun TilemapScreen(
         if (uri != null) vm.exportMapTmx(uri)
     }
 
+    val tscnExporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) vm.exportMapGodotTscn(uri)
+    }
+
     val zipExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -454,6 +460,11 @@ fun TilemapScreen(
                                 selected = false,
                                 onClick = { jsonExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.json") },
                                 label = { Text("JSON", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { tscnExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.tscn") },
+                                label = { Text("Godot .TSCN", fontSize = 11.sp) }
                             )
                         }
 

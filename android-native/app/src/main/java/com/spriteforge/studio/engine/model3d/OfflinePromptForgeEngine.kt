@@ -18,7 +18,12 @@ enum class ForgeArchetype(val label: String) {
     SLIME_CREATURE("Slime / Creature"),
     WEAPON_SWORD("Blade / Weapon"),
     CRYSTAL_ITEM("Crystal / Potion"),
-    CHEST_PROP("Chest / Prop")
+    CHEST_PROP("Chest / Prop"),
+    TREE_NATURE("Tree / Nature"),
+    BUILDING_PROP("Tower / Building"),
+    VEHICLE_SHIP("Ship / Vehicle"),
+    BOW_RANGED("Bow / Staff"),
+    TORCH_PROP("Torch / Lantern")
 }
 
 enum class ForgePaletteTheme(
@@ -128,12 +133,61 @@ object OfflinePromptForgeEngine {
         "shadow wizard cloak staff",
         "lava mech golem cannon",
         "toxic emerald slime creature",
-        "arcane crystal sword glowing"
+        "cyber starship neon thruster",
+        "ancient oak tree forest",
+        "arcane stone wizard tower",
+        "inferno lantern torch glowing"
     )
+
+    val SUBJECT_TAGS: List<String> = listOf(
+        "hero", "dragon", "mech", "slime", "ship", "tree",
+        "tower", "sword", "bow", "torch", "crystal", "chest"
+    )
+
+    val STYLE_TAGS: List<String> = listOf(
+        "cyber", "frost", "lava", "shadow", "royal", "toxic"
+    )
+
+    val GEAR_TAGS: List<String> = listOf(
+        "wings", "crown", "horns", "shield", "staff", "glowing"
+    )
+
+    /**
+     * Toggles a keyword inside the prompt. When `exclusiveGroup` is supplied (e.g. SUBJECT_TAGS),
+     * selecting a different tag in that group cleanly swaps out previous words from the same group
+     * so mobile users can assemble prompts in 2–3 taps without manual backspacing.
+     */
+    fun toggleGroupTag(
+        currentPrompt: String,
+        tag: String,
+        exclusiveGroup: List<String>? = null
+    ): String {
+        val cleanTag = tag.trim().lowercase()
+        val words = currentPrompt.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        val alreadyHas = words.any { it.equals(cleanTag, ignoreCase = true) }
+        if (exclusiveGroup != null) {
+            val groupSet = exclusiveGroup.mapTo(HashSet()) { it.lowercase() }
+            words.removeAll { it.lowercase() in groupSet }
+            if (!alreadyHas) {
+                words.add(0, cleanTag)
+            }
+        } else {
+            if (alreadyHas) {
+                words.removeAll { it.equals(cleanTag, ignoreCase = true) }
+            } else {
+                words.add(cleanTag)
+            }
+        }
+        return words.joinToString(" ")
+    }
 
     fun forgeFromPrompt(
         rawPrompt: String,
-        variationSeed: Int = 0
+        variationSeed: Int = 0,
+        highDetail24: Boolean = false
     ): PromptForgeResult {
         val clean = rawPrompt.trim().ifBlank { "cyber knight visor sword" }
         val lower = clean.lowercase()
@@ -404,6 +458,112 @@ object OfflinePromptForgeEngine {
                 }
                 box(7, 4, 11, 8, 7, 12, gColor)
             }
+
+            ForgeArchetype.TREE_NATURE -> {
+                // Roots & gnarled trunk
+                val wood = 0xFF78350F.toInt()
+                val bark = 0xFF451A03.toInt()
+                box(6, 0, 6, 9, 1, 9, bark)
+                put(5, 0, 7, bark); put(10, 0, 8, bark); put(7, 0, 5, bark); put(8, 0, 10, bark)
+                box(7, 1, 7, 8, 7, 8, wood)
+                // Layered voxel canopy
+                for (y in 6..13) {
+                    val radius = when {
+                        y == 6 -> 4.2f
+                        y in 7..9 -> 5.2f
+                        y in 10..11 -> 4.0f
+                        else -> 2.3f
+                    }
+                    for (x in 2..13) {
+                        for (z in 2..13) {
+                            val d = sqrt((x - 7.5f) * (x - 7.5f) + (z - 7.5f) * (z - 7.5f))
+                            if (d <= radius) {
+                                val c = when {
+                                    isGlowing && ((x + y + z) % 7 == 0) -> gColor
+                                    y >= 11 -> highlightColor
+                                    d >= radius - 0.9f -> dColor
+                                    else -> pColor
+                                }
+                                put(x, y, z, c)
+                            }
+                        }
+                    }
+                }
+            }
+
+            ForgeArchetype.BUILDING_PROP -> {
+                // Stone/metal tower or shrine base
+                box(3, 0, 3, 12, 1, 12, dColor)
+                box(4, 2, 4, 11, 10, 11, pColor)
+                // Archway door + glowing window
+                box(7, 1, 11, 8, 4, 11, 0xFF020617.toInt())
+                box(7, 7, 11, 8, 8, 11, gColor)
+                // Crenellated battlements & spire roof
+                box(3, 11, 3, 12, 11, 12, sColor)
+                for (c in listOf(3, 5, 8, 10, 12)) {
+                    put(c, 12, 3, sColor); put(c, 12, 12, sColor)
+                    put(3, 12, c, sColor); put(12, 12, c, sColor)
+                }
+                box(5, 12, 5, 10, 13, 10, dColor)
+                box(6, 14, 6, 9, 14, 9, highlightColor)
+                put(7, 15, 7, gColor); put(8, 15, 8, gColor)
+            }
+
+            ForgeArchetype.VEHICLE_SHIP -> {
+                // Sleek starship / hovercraft hull
+                box(6, 3, 2, 9, 5, 13, pColor)
+                box(7, 4, 14, 8, 4, 15, highlightColor) // nose cone
+                // Glowing cockpit canopy
+                box(7, 6, 7, 8, 7, 10, gColor)
+                // Swept wings + wingtip blasters
+                box(2, 3, 4, 5, 4, 8, sColor)
+                box(10, 3, 4, 13, 4, 8, sColor)
+                box(1, 3, 5, 1, 4, 10, dColor)
+                box(14, 3, 5, 14, 4, 10, dColor)
+                put(1, 4, 11, gColor); put(14, 4, 11, gColor)
+                // Twin rear thrusters
+                box(5, 3, 1, 6, 5, 2, dColor)
+                box(9, 3, 1, 10, 5, 2, dColor)
+                put(5, 4, 0, gColor); put(10, 4, 0, gColor)
+            }
+
+            ForgeArchetype.BOW_RANGED -> {
+                if (hasStaff) {
+                    for (y in 1..12) put(7, y, 7, dColor)
+                    box(6, 11, 6, 8, 12, 8, sColor)
+                    box(6, 13, 6, 8, 14, 8, gColor)
+                    put(7, 15, 7, highlightColor)
+                } else {
+                    // Curved voxel bow + glowing energy string + nocked arrow
+                    for (y in 2..13) {
+                        val arcOffset = (abs(y - 7.5f) * 0.65f).roundToInt()
+                        put(9 - arcOffset, y, 7, pColor)
+                        put(9 - arcOffset, y, 8, sColor)
+                    }
+                    box(9, 6, 7, 10, 9, 8, dColor) // grip
+                    for (y in 3..12) put(5, y, 7, gColor) // energy string
+                    for (x in 5..13) put(x, 7, 7, highlightColor) // arrow shaft
+                    put(14, 7, 7, gColor) // glowing arrowhead
+                }
+            }
+
+            ForgeArchetype.TORCH_PROP -> {
+                // Iron/stone pedestal or handheld lantern torch
+                box(6, 0, 6, 9, 1, 9, dColor)
+                box(7, 2, 7, 8, 8, 8, sColor)
+                box(5, 8, 5, 10, 9, 10, dColor)
+                // Glass/flame lantern cage or burning brazier
+                box(6, 10, 6, 9, 12, 9, 0xFFEA580C.toInt())
+                box(7, 11, 7, 8, 13, 8, gColor)
+                put(7, 14, 7, 0xFFFACC15.toInt())
+                if (tokens.any { it in setOf("lantern", "lamp") }) {
+                    for (y in 10..12) {
+                        put(5, y, 5, dColor); put(10, y, 5, dColor)
+                        put(5, y, 10, dColor); put(10, y, 10, dColor)
+                    }
+                    box(5, 13, 5, 10, 13, 10, sColor)
+                }
+            }
         }
 
         // Subtle seeded pixel texture variation on primary blocks so re-rolls look distinct
@@ -416,8 +576,39 @@ object OfflinePromptForgeEngine {
             }
         }
 
-        val voxels = grid.entries.map { (pos, col) ->
-            VoxelBlock(pos.first, pos.second, pos.third, col)
+        val outGridSize: Int
+        val voxels: List<VoxelBlock>
+        if (highDetail24) {
+            outGridSize = 24
+            val scaledGrid = HashMap<Triple<Int, Int, Int>, Int>(grid.size * 3)
+            for ((pos, col) in grid) {
+                val (ox, oy, oz) = pos
+                val x0 = (ox * 3) / 2
+                val y0 = (oy * 3) / 2
+                val z0 = (oz * 3) / 2
+                val x1 = ((ox + 1) * 3) / 2 - 1
+                val y1 = ((oy + 1) * 3) / 2 - 1
+                val z1 = ((oz + 1) * 3) / 2 - 1
+                for (yy in y0..y1.coerceAtLeast(y0)) {
+                    for (xx in x0..x1.coerceAtLeast(x0)) {
+                        for (zz in z0..z1.coerceAtLeast(z0)) {
+                            if (xx in 0 until 24 && yy in 0 until 24 && zz in 0 until 24) {
+                                // Micro-shade outer bevels on high-detail 24³ sculpts
+                                val bevelCol = if (col == pColor && ((xx + yy + zz) and 7) == 0) highlightColor else col
+                                scaledGrid[Triple(xx, yy, zz)] = bevelCol
+                            }
+                        }
+                    }
+                }
+            }
+            voxels = scaledGrid.entries.map { (pos, col) ->
+                VoxelBlock(pos.first, pos.second, pos.third, col)
+            }
+        } else {
+            outGridSize = gridSize
+            voxels = grid.entries.map { (pos, col) ->
+                VoxelBlock(pos.first, pos.second, pos.third, col)
+            }
         }
 
         val glowMat = if (isGlowing) {
@@ -441,13 +632,13 @@ object OfflinePromptForgeEngine {
             }
             .ifBlank { "${theme.label} ${archetype.label}" }
 
-        val summary = "${theme.label} · ${archetype.label} (${voxels.size} voxels)"
+        val summary = "${theme.label} · ${archetype.label} (${outGridSize}³, ${voxels.size}v)"
         return PromptForgeResult(
             title = title,
             summary = summary,
             archetype = archetype,
             theme = theme,
-            gridSize = gridSize,
+            gridSize = outGridSize,
             voxels = voxels,
             materials = materials,
             palette = palette
@@ -508,6 +699,11 @@ object OfflinePromptForgeEngine {
     }
 
     private fun detectArchetype(tokens: Set<String>, lower: String): ForgeArchetype = when {
+        tokens.any { it in setOf("ship", "starship", "spaceship", "vehicle", "car", "rover", "boat", "craft", "fighter") } -> ForgeArchetype.VEHICLE_SHIP
+        tokens.any { it in setOf("tree", "oak", "pine", "bush", "plant", "foliage") } -> ForgeArchetype.TREE_NATURE
+        tokens.any { it in setOf("tower", "castle", "house", "building", "shrine", "altar", "pillar") } -> ForgeArchetype.BUILDING_PROP
+        tokens.any { it in setOf("torch", "lantern", "lamp", "brazier", "campfire") } -> ForgeArchetype.TORCH_PROP
+        tokens.any { it in setOf("bow", "crossbow", "arrow") } -> ForgeArchetype.BOW_RANGED
         tokens.any { it in setOf("dragon", "wyrm", "beast", "monster", "drake", "demon") } -> ForgeArchetype.DRAGON_BEAST
         tokens.any { it in setOf("mech", "golem", "titan", "tank", "robot", "bot") } -> ForgeArchetype.MECH_GOLEM
         tokens.any { it in setOf("slime", "blob", "ooze", "pet", "ghost", "creature") } -> ForgeArchetype.SLIME_CREATURE

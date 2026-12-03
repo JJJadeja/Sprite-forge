@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import com.spriteforge.studio.domain.model.BayerPattern
 import com.spriteforge.studio.domain.model.OutlineShaderMode
@@ -69,11 +71,47 @@ object PhotoToPixelEngine {
             BitmapFactory.decodeStream(stream, null, opts)
         } ?: error("Could not open or decode image")
 
+        val exifOrientation = runCatching {
+            resolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val orientedBmp = applyExifOrientation(rawBmp, exifOrientation)
         return try {
-            convertBitmapToPixelArt(rawBmp, activePalette, config)
+            convertBitmapToPixelArt(orientedBmp, activePalette, config)
         } finally {
+            if (orientedBmp !== rawBmp) {
+                orientedBmp.recycle()
+            }
             rawBmp.recycle()
         }
+    }
+
+    private fun applyExifOrientation(bmp: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return bmp
+        }
+        return runCatching {
+            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+        }.getOrDefault(bmp)
     }
 
     fun convertBitmapToPixelArt(
@@ -312,6 +350,11 @@ object PhotoToPixelEngine {
             if (cx < w - 1) enqueue(cx + 1, cy)
             if (cy > 0) enqueue(cx, cy - 1)
             if (cy < h - 1) enqueue(cx, cy + 1)
+        }
+
+        // Safety: if border flood-fill stripped >94% of pixels, subject blended with border; keep original
+        if (tail >= (w * h * 0.94f).toInt()) {
+            return smoothed
         }
 
         val out = smoothed.copyOf()

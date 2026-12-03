@@ -28,7 +28,10 @@ enum class NineSlicePreset(val label: String) {
     RPG_BLUE("RPG Blue"),
     PARCHMENT("Parchment"),
     CYBER_HUD("Cyber HUD"),
-    STONE_BOX("Stone")
+    STONE_BOX("Stone"),
+    HEALTH_BAR("Health Bar"),
+    INVENTORY_SLOT("Inv Slot"),
+    DIALOG_DARK("Dialog Box")
 }
 
 val BUILTIN_FONT_CHARS: List<Char> = (
@@ -44,6 +47,8 @@ data class FontUiState(
     val selectedChar: Char = 'A',
     val fontEraseMode: Boolean = false,
     val fontOutlineEnabled: Boolean = true,
+    val fontDropShadowEnabled: Boolean = false,
+    val hasCopiedGlyph: Boolean = false,
     val fontColorArgb: Int = 0xFFF8FAFC.toInt(),
     val previewText: String = "ABC HP 99!",
     val canUndoGlyph: Boolean = false,
@@ -65,6 +70,7 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
     private val _uiState = MutableStateFlow(FontUiState())
     val uiState: StateFlow<FontUiState> = _uiState.asStateFlow()
     private val glyphUndoStacks = mutableMapOf<Char, ArrayDeque<IntArray>>()
+    private var copiedGlyphBuffer: IntArray? = null
 
     val uiPaletteColors = listOf(
         0xFFFFFFFF.toInt(),
@@ -133,6 +139,10 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFontOutline() {
         _uiState.update { it.copy(fontOutlineEnabled = !it.fontOutlineEnabled, fontRevision = it.fontRevision + 1) }
+    }
+
+    fun toggleFontDropShadow() {
+        _uiState.update { it.copy(fontDropShadowEnabled = !it.fontDropShadowEnabled, fontRevision = it.fontRevision + 1) }
     }
 
     fun setFontColor(argb: Int) {
@@ -228,6 +238,97 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         syncHudBridge()
     }
 
+    fun copySelectedGlyph() {
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        copiedGlyphBuffer = cur.copyOf()
+        _uiState.update { it.copy(hasCopiedGlyph = true, message = "Copied glyph '$ch'") }
+    }
+
+    fun pasteToSelectedGlyph() {
+        val src = copiedGlyphBuffer ?: return
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        pushGlyphUndo(ch, cur)
+        _uiState.update {
+            it.copy(
+                glyphs = it.glyphs + (ch to src.copyOf()),
+                canUndoGlyph = true,
+                fontRevision = it.fontRevision + 1,
+                message = "Pasted glyph onto '$ch'"
+            )
+        }
+        syncHudBridge()
+    }
+
+    fun flipSelectedGlyphHorizontal() {
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        pushGlyphUndo(ch, cur)
+        val flipped = IntArray(64)
+        for (y in 0 until 8) {
+            for (x in 0 until 8) {
+                flipped[y * 8 + (7 - x)] = cur[y * 8 + x]
+            }
+        }
+        _uiState.update {
+            it.copy(
+                glyphs = it.glyphs + (ch to flipped),
+                canUndoGlyph = true,
+                fontRevision = it.fontRevision + 1
+            )
+        }
+        syncHudBridge()
+    }
+
+    fun applyGlyphStyleBold() {
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        pushGlyphUndo(ch, cur)
+        val bold = cur.copyOf()
+        for (y in 0 until 8) {
+            for (x in 0 until 7) {
+                if (cur[y * 8 + x] != 0) {
+                    bold[y * 8 + (x + 1)] = 1
+                }
+            }
+        }
+        _uiState.update {
+            it.copy(
+                glyphs = it.glyphs + (ch to bold),
+                canUndoGlyph = true,
+                fontRevision = it.fontRevision + 1,
+                message = "Applied Bolden to '$ch'"
+            )
+        }
+        syncHudBridge()
+    }
+
+    fun applyGlyphStyleItalic() {
+        val ch = _uiState.value.selectedChar
+        val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
+        pushGlyphUndo(ch, cur)
+        val italic = IntArray(64)
+        for (y in 0 until 8) {
+            val shift = if (y <= 3) 1 else 0
+            for (x in 0 until 8) {
+                if (cur[y * 8 + x] != 0) {
+                    val nx = (x + shift).coerceIn(0, 7)
+                    italic[y * 8 + nx] = 1
+                }
+            }
+        }
+        _uiState.update {
+            it.copy(
+                glyphs = it.glyphs + (ch to italic),
+                canUndoGlyph = true,
+                fontRevision = it.fontRevision + 1,
+                message = "Applied Italic slant to '$ch'"
+            )
+        }
+        syncHudBridge()
+    }
+
     fun clearSelectedGlyph() {
         val ch = _uiState.value.selectedChar
         val cur = _uiState.value.glyphs[ch] ?: IntArray(64)
@@ -250,6 +351,18 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         val size = 10
         val buf = IntArray(size * size)
         val fg = st.fontColorArgb
+        if (st.fontDropShadowEnabled) {
+            val shadowCol = 0xAA020617.toInt()
+            for (y in 0 until 8) {
+                for (x in 0 until 8) {
+                    if (glyph[y * 8 + x] != 0) {
+                        val sx = (x + 2).coerceAtMost(size - 1)
+                        val sy = (y + 2).coerceAtMost(size - 1)
+                        buf[sy * size + sx] = shadowCol
+                    }
+                }
+            }
+        }
         for (y in 0 until 8) {
             for (x in 0 until 8) {
                 if (glyph[y * 8 + x] != 0) {
@@ -286,6 +399,24 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         val buf = IntArray(w * h)
         val fg = st.fontColorArgb
         val outlineCol = 0xFF020617.toInt()
+
+        if (st.fontDropShadowEnabled) {
+            val shadowCol = 0xAA020617.toInt()
+            text.forEachIndexed { charIdx, rawCh ->
+                val glyph = st.glyphs[rawCh] ?: return@forEachIndexed
+                val baseX = pad + charIdx * glyphAdv
+                val baseY = pad
+                for (y in 0 until cellH) {
+                    for (x in 0 until cellW) {
+                        if (glyph[y * 8 + x] != 0) {
+                            val sx = (baseX + x + 1).coerceAtMost(w - 1)
+                            val sy = (baseY + y + 1).coerceAtMost(h - 1)
+                            buf[sy * w + sx] = shadowCol
+                        }
+                    }
+                }
+            }
+        }
 
         text.forEachIndexed { charIdx, rawCh ->
             val glyph = st.glyphs[rawCh] ?: return@forEachIndexed
@@ -343,6 +474,18 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
                         val oy = row * cellSize + 1
                         val glyph = st.glyphs[ch] ?: IntArray(64)
                         val rawCell = IntArray(cellSize * cellSize)
+                        if (st.fontDropShadowEnabled) {
+                            val shadowCol = 0xAA020617.toInt()
+                            for (gy in 0 until 8) {
+                                for (gx in 0 until 8) {
+                                    if (glyph[gy * 8 + gx] != 0) {
+                                        val sx = (gx + 2).coerceAtMost(cellSize - 1)
+                                        val sy = (gy + 2).coerceAtMost(cellSize - 1)
+                                        rawCell[sy * cellSize + sx] = shadowCol
+                                    }
+                                }
+                            }
+                        }
                         for (gy in 0 until 8) {
                             for (gx in 0 until 8) {
                                 if (glyph[gy * 8 + gx] != 0) {
@@ -539,11 +682,80 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun buildNineSlicePresetPixels(preset: NineSlicePreset, size: Int): IntArray {
         val out = IntArray(size * size)
+        if (preset == NineSlicePreset.HEALTH_BAR) {
+            val outer = 0xFF020617.toInt()
+            val frame = 0xFF94A3B8.toInt()
+            val innerDark = 0xFF7F1D1D.toInt()
+            val barMain = 0xFFEF4444.toInt()
+            val barHi = 0xFFFCA5A5.toInt()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val edgeDist = minOf(x, y, size - 1 - x, size - 1 - y)
+                    val isCorner = (x == 0 || x == size - 1) && (y == 0 || y == size - 1)
+                    if (isCorner) continue
+                    out[y * size + x] = when {
+                        edgeDist == 0 -> outer
+                        edgeDist == 1 -> frame
+                        edgeDist == 2 -> innerDark
+                        y in 3..5 -> barHi
+                        y >= size - 4 -> innerDark
+                        else -> barMain
+                    }
+                }
+            }
+            return out
+        }
+        if (preset == NineSlicePreset.INVENTORY_SLOT) {
+            val outer = 0xFF0F172A.toInt()
+            val bevelHi = 0xFF94A3B8.toInt()
+            val bevelLo = 0xFF334155.toInt()
+            val rivet = 0xFFF59E0B.toInt()
+            val slotBg = 0xFF1E293B.toInt()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val edgeDist = minOf(x, y, size - 1 - x, size - 1 - y)
+                    val isCorner = (x == 0 || x == size - 1) && (y == 0 || y == size - 1)
+                    if (isCorner) continue
+                    val isRivet = (x == 2 || x == size - 3) && (y == 2 || y == size - 3)
+                    out[y * size + x] = when {
+                        isRivet -> rivet
+                        edgeDist == 0 -> outer
+                        edgeDist == 1 -> if (x + y < size) bevelLo else bevelHi
+                        edgeDist == 2 -> bevelLo
+                        else -> slotBg
+                    }
+                }
+            }
+            return out
+        }
+        if (preset == NineSlicePreset.DIALOG_DARK) {
+            val outer = 0xFF020617.toInt()
+            val rim = 0xFFE2E8F0.toInt()
+            val cyan = 0xFF38BDF8.toInt()
+            val bg = 0xFF0B1120.toInt()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val edgeDist = minOf(x, y, size - 1 - x, size - 1 - y)
+                    val isCorner = (x == 0 || x == size - 1) && (y == 0 || y == size - 1)
+                    if (isCorner) continue
+                    val cornerOrnament = (x in 2..3 || x in (size - 4)..(size - 3)) &&
+                        (y in 2..3 || y in (size - 4)..(size - 3))
+                    out[y * size + x] = when {
+                        edgeDist == 0 -> outer
+                        edgeDist == 1 -> rim
+                        cornerOrnament -> cyan
+                        edgeDist == 2 -> Color.argb(255, 14, 116, 144)
+                        else -> bg
+                    }
+                }
+            }
+            return out
+        }
         val (outer, highlight, inner, fill) = when (preset) {
             NineSlicePreset.RPG_BLUE -> listOf(0xFF0F172A.toInt(), 0xFFE2E8F0.toInt(), 0xFF38BDF8.toInt(), 0xFF1E3A8A.toInt())
             NineSlicePreset.PARCHMENT -> listOf(0xFF451A03.toInt(), 0xFFFEF3C7.toInt(), 0xFFD97706.toInt(), 0xFFFDE68A.toInt())
             NineSlicePreset.CYBER_HUD -> listOf(0xFF020617.toInt(), 0xFF22D3EE.toInt(), 0xFF0E7490.toInt(), 0xFF0F172A.toInt())
-            NineSlicePreset.STONE_BOX -> listOf(0xFF1E293B.toInt(), 0xFF94A3B8.toInt(), 0xFF475569.toInt(), 0xFF334155.toInt())
+            else -> listOf(0xFF1E293B.toInt(), 0xFF94A3B8.toInt(), 0xFF475569.toInt(), 0xFF334155.toInt())
         }
         for (y in 0 until size) {
             for (x in 0 until size) {

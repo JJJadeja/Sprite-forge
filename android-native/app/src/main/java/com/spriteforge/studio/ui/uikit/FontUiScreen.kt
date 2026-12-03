@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -187,10 +189,22 @@ fun FontUiScreen(
             }
 
             if (state.subMode == FontUiSubMode.FONT) {
-                val previewBmp = remember(state.fontRevision, state.previewText, state.fontOutlineEnabled, state.fontColorArgb) {
+                val previewBmp = remember(
+                    state.fontRevision,
+                    state.previewText,
+                    state.fontOutlineEnabled,
+                    state.fontDropShadowEnabled,
+                    state.fontColorArgb
+                ) {
                     vm.renderPreviewTextBitmap().asImageBitmap()
                 }
-                val activeGlyphBmp = remember(state.fontRevision, state.selectedChar, state.fontOutlineEnabled, state.fontColorArgb) {
+                val activeGlyphBmp = remember(
+                    state.fontRevision,
+                    state.selectedChar,
+                    state.fontOutlineEnabled,
+                    state.fontDropShadowEnabled,
+                    state.fontColorArgb
+                ) {
                     vm.renderSelectedGlyphBitmap().asImageBitmap()
                 }
                 Row(
@@ -333,11 +347,45 @@ fun FontUiScreen(
                                 label = { Text("1px Out", fontSize = 10.sp) }
                             )
                             FilterChip(
+                                selected = state.fontDropShadowEnabled,
+                                onClick = vm::toggleFontDropShadow,
+                                label = { Text("Shadow", fontSize = 10.sp) }
+                            )
+                            FilterChip(
                                 selected = false,
                                 enabled = state.canUndoGlyph,
                                 onClick = vm::undoSelectedGlyph,
                                 leadingIcon = { Icon(Icons.Default.Undo, contentDescription = "Undo", modifier = Modifier.size(13.dp)) },
                                 label = { Text("Undo", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::copySelectedGlyph,
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = "Copy Glyph", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Copy", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                enabled = state.hasCopiedGlyph,
+                                onClick = vm::pasteToSelectedGlyph,
+                                leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = "Paste Glyph", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Paste", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::flipSelectedGlyphHorizontal,
+                                leadingIcon = { Icon(Icons.Default.Flip, contentDescription = "Flip Horizontal", modifier = Modifier.size(12.dp)) },
+                                label = { Text("Flip", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::applyGlyphStyleBold,
+                                label = { Text("Bold", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = vm::applyGlyphStyleItalic,
+                                label = { Text("Italic", fontSize = 10.sp) }
                             )
                             FilterChip(
                                 selected = false,
