@@ -360,6 +360,7 @@ function collectWorkspaceFiles(
         const nextDir = path.resolve(currentDir, entry.name);
         if (!nextDir.startsWith(rootDir + path.sep)) continue;
         const nextRel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (nextRel === 'public/assets/aistudio' || nextRel.startsWith('public/assets/aistudio/')) continue;
         if (!includeWorkflows && nextRel === '.github/workflows') continue;
         walk(nextDir, nextRel);
       } else if (entry.isFile()) {
@@ -367,13 +368,17 @@ function collectWorkspaceFiles(
           IGNORED_FILES.has(entry.name) ||
           entry.name.endsWith('.zip') ||
           entry.name.endsWith('.apk') ||
-          entry.name.endsWith('.aab')
+          entry.name.endsWith('.aab') ||
+          entry.name.endsWith('.mp4') ||
+          entry.name.endsWith('.mov') ||
+          entry.name.endsWith('.webm')
         ) {
           continue;
         }
         const fullPath = path.resolve(currentDir, entry.name);
         if (!fullPath.startsWith(rootDir + path.sep)) continue;
         const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (relPath.startsWith('public/assets/aistudio/')) continue;
         if (!includeWorkflows && relPath.startsWith('.github/workflows/')) continue;
 
         const buffer = fs.readFileSync(fullPath);
@@ -1032,12 +1037,13 @@ async function startServer(): Promise<void> {
             message: `Uploading ${binaryFiles.length} binary asset${binaryFiles.length === 1 ? '' : 's'}...`,
             progress: 35,
           });
-          const uploadedBinaries = await runInBatches(binaryFiles, 4, async file => {
+          const uploadedBinaries = await runInBatches(binaryFiles, 3, async file => {
             const blobRes = await githubApiRequest<{ sha?: string; message?: string }>(
               token,
               `${repoBasePath}/git/blobs`,
               {
                 method: 'POST',
+                timeoutMs: 60000,
                 body: {
                   content: file.contentBase64,
                   encoding: 'base64',
@@ -1148,6 +1154,45 @@ async function startServer(): Promise<void> {
           return;
         }
 
+        if (includeWorkflows) {
+          updateJob({ message: 'Cleaning old workflow runs on GitHub...', progress: 91 });
+          try {
+            const artifactsRes = await githubApiRequest<{
+              artifacts?: Array<{ id?: number }>;
+            }>(token, `${repoBasePath}/actions/artifacts?per_page=100`, { timeoutMs: 15000, retries: 0 });
+            const artifactIds = (artifactsRes.data.artifacts || [])
+              .map(a => a.id)
+              .filter((id): id is number => typeof id === 'number');
+            if (artifactIds.length > 0) {
+              await runInBatches(artifactIds.slice(0, 60), 5, async artifactId => {
+                await githubApiRequest(token, `${repoBasePath}/actions/artifacts/${artifactId}`, {
+                  method: 'DELETE',
+                  timeoutMs: 10000,
+                  retries: 0,
+                }).catch(() => undefined);
+              });
+            }
+
+            const runsRes = await githubApiRequest<{
+              workflow_runs?: Array<{ id?: number; status?: string }>;
+            }>(token, `${repoBasePath}/actions/runs?per_page=100`, { timeoutMs: 15000, retries: 0 });
+            const oldRunIds = (runsRes.data.workflow_runs || [])
+              .filter(r => r.status === 'completed' && typeof r.id === 'number')
+              .map(r => r.id as number);
+            if (oldRunIds.length > 0) {
+              await runInBatches(oldRunIds.slice(0, 60), 5, async runId => {
+                await githubApiRequest(token, `${repoBasePath}/actions/runs/${runId}`, {
+                  method: 'DELETE',
+                  timeoutMs: 10000,
+                  retries: 0,
+                }).catch(() => undefined);
+              });
+            }
+          } catch {
+            // Best-effort cleanup; never block the code push
+          }
+        }
+
         updateJob({ message: `Updating branch "${branch}"...`, progress: 95 });
         if (branchExists) {
           const updateRefRes = await githubApiRequest<{ message?: string }>(
@@ -1197,6 +1242,15 @@ async function startServer(): Promise<void> {
             );
             return;
           }
+        }
+
+        // If pushed to a branch other than main/master, explicitly dispatch the Android APK workflow
+        if (includeWorkflows && branch !== 'main' && branch !== 'master') {
+          await githubApiRequest(token, `${repoBasePath}/actions/workflows/build-apk.yml/dispatches`, {
+            method: 'POST',
+            body: { ref: branch },
+            retries: 0,
+          }).catch(() => undefined);
         }
 
         updateJob({

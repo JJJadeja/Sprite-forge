@@ -8,6 +8,10 @@ import { defineConfig, type Plugin } from 'vite';
 const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
+  'build',
+  '.gradle',
+  '.kotlin',
+  '.cxx',
   '.git',
   '.aistudio',
   '.cache',
@@ -33,11 +37,23 @@ async function buildProjectZipBuffer(rootDir: string): Promise<Buffer> {
       if (entry.isDirectory()) {
         if (IGNORED_DIRS.has(entry.name)) continue;
         const nextRel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (nextRel === 'public/assets/aistudio' || nextRel.startsWith('public/assets/aistudio/')) continue;
         walk(path.join(currentDir, entry.name), nextRel);
       } else if (entry.isFile()) {
-        if (IGNORED_FILES.has(entry.name) || entry.name.endsWith('.zip')) continue;
+        if (
+          IGNORED_FILES.has(entry.name) ||
+          entry.name.endsWith('.zip') ||
+          entry.name.endsWith('.apk') ||
+          entry.name.endsWith('.aab') ||
+          entry.name.endsWith('.mp4') ||
+          entry.name.endsWith('.mov') ||
+          entry.name.endsWith('.webm')
+        ) {
+          continue;
+        }
         const fullPath = path.join(currentDir, entry.name);
         const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (relPath.startsWith('public/assets/aistudio/')) continue;
         zip.file(relPath, fs.readFileSync(fullPath));
       }
     }

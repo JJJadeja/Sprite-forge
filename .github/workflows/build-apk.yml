@@ -26,14 +26,14 @@ jobs:
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           ARTIFACT_IDS=$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select((.workflow_run.id | tostring) != env.CURRENT_RUN_ID) | .id' || true)
+            --jq '.artifacts[] | select(((.workflow_run.id? // "") | tostring) != env.CURRENT_RUN_ID) | .id' 2>/dev/null || true)
           for artifact_id in $ARTIFACT_IDS; do
             echo "Deleting old artifact $artifact_id..."
             gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$artifact_id" >/dev/null 2>&1 || true
           done
 
           RUN_IDS=$(gh api --paginate "repos/$GH_REPO/actions/runs?per_page=100" \
-            --jq '.workflow_runs[] | select((.id | tostring) != env.CURRENT_RUN_ID and .status == "completed") | .id' || true)
+            --jq '.workflow_runs[] | select((.id | tostring) != env.CURRENT_RUN_ID and .status == "completed") | .id' 2>/dev/null || true)
           for run_id in $RUN_IDS; do
             echo "Deleting old workflow run $run_id..."
             gh api -X DELETE "repos/$GH_REPO/actions/runs/$run_id" >/dev/null 2>&1 || true
