@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.spriteforge.studio.data.local.SavedVoxelSummary
 import com.spriteforge.studio.data.local.StudioBridge
+import com.spriteforge.studio.data.local.StudioPreferencesStore
 import com.spriteforge.studio.data.local.VoxelProject
 import com.spriteforge.studio.data.local.VoxelStorage
 import com.spriteforge.studio.domain.model.BuiltInPalettes
@@ -26,6 +27,8 @@ import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.engine.model3d.VoxelAutoRigEngine
 import com.spriteforge.studio.engine.model3d.VoxelLimbZone
 import com.spriteforge.studio.engine.model3d.VoxelMotionPreset
+import com.spriteforge.studio.engine.vision.Photo3DSculptConfig
+import com.spriteforge.studio.engine.vision.VisionSpritePipeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1161,6 +1164,84 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
         saveProjectImmediately()
         if (autoWalkRig && poses.size > 1) {
             toggleAnimationPlayback()
+        }
+    }
+
+    fun sculptPhotoUriTo3D(
+        uri: Uri,
+        sculptConfig: Photo3DSculptConfig,
+        autoWalkRig: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val prefs = StudioPreferencesStore.load(getApplication())
+            _uiState.update { it.copy(statusMessage = "Sculpting 3D from photo (${prefs.visionMode.label})...") }
+            runCatching {
+                VisionSpritePipeline.processUriTo3DVoxel(
+                    context = getApplication(),
+                    uri = uri,
+                    activePalette = _uiState.value.palette,
+                    sculptConfig = sculptConfig,
+                    prefs = prefs
+                )
+            }.onSuccess { outcome ->
+                if (outcome.voxels.isEmpty()) {
+                    _uiState.update { it.copy(statusMessage = "No solid subject detected in photo") }
+                    return@onSuccess
+                }
+                playbackJob?.cancel()
+                autoSaveJob?.cancel()
+                pushUndoSnapshot()
+                val poses = if (autoWalkRig) {
+                    VoxelAutoRigEngine.generateMotionRig(
+                        voxels = outcome.voxels,
+                        gridSize = outcome.gridSize,
+                        preset = VoxelMotionPreset.WALK_CYCLE,
+                        intensity = _uiState.value.motionIntensity
+                    ).ifEmpty {
+                        listOf(VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, outcome.voxels))
+                    }
+                } else {
+                    listOf(VoxelKeyframe(UUID.randomUUID().toString(), "Pose 1", 180, outcome.voxels))
+                }
+                val firstVoxels = poses.first().voxels
+                val usedPalette = (outcome.palette + BuiltInPalettes.ENDESGA32.colors).distinct().take(48)
+                val firstColor = outcome.palette.firstOrNull()?.normalizedVoxelColor()
+                    ?: _uiState.value.activeColor
+                val rigTag = if (autoWalkRig) " · ${poses.size}-Pose Rig" else ""
+
+                _uiState.update { st ->
+                    st.copy(
+                        projectId = UUID.randomUUID().toString(),
+                        projectName = "PhotoSculpt_${outcome.gridSize}",
+                        projectTags = listOf("photo", "sculpt"),
+                        gridSize = outcome.gridSize,
+                        voxels = firstVoxels,
+                        keyframes = poses,
+                        activeKeyframeIndex = 0,
+                        activeMotionPreset = if (autoWalkRig) VoxelMotionPreset.WALK_CYCLE else null,
+                        isPlayingAnimation = false,
+                        palette = usedPalette,
+                        activeColor = firstColor,
+                        selectedMaterialColor = firstColor,
+                        isolatedSliceY = null,
+                        pendingBoxAnchor = null,
+                        cameraPreset = CameraPreset.ISOMETRIC,
+                        cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
+                        cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
+                        cameraZoom = 1.0f,
+                        canUndo = undoStack.isNotEmpty(),
+                        statusMessage = "${outcome.engineLabel}: ${firstVoxels.size} voxels (${outcome.gridSize}³)$rigTag"
+                    )
+                }
+                saveProjectImmediately()
+                if (autoWalkRig && poses.size > 1) {
+                    toggleAnimationPlayback()
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(statusMessage = err.message ?: "Photo-to-3D sculpt failed")
+                }
+            }
         }
     }
 

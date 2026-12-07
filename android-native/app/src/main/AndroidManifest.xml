@@ -7,7 +7,9 @@
         android:required="false"
         tools:replace="android:required" />
 
-    <!-- 100% Offline: Zero INTERNET or external storage permissions -->
+    <!-- Optional INTERNET for user-configured Custom Server mode; all offline modes stay local -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name="com.spriteforge.studio.SpriteForgeApp"
         android:allowBackup="true"
@@ -17,6 +19,10 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SpriteForge">
+
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="subject_segment" />
 
         <activity
             android:name="com.spriteforge.studio.MainActivity"

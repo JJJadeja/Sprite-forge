@@ -1,5 +1,6 @@
 package com.spriteforge.studio.ui.model3d
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -94,6 +96,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -107,12 +110,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spriteforge.studio.data.local.StudioPreferencesStore
 import com.spriteforge.studio.domain.model.CameraPreset
@@ -124,18 +129,23 @@ import com.spriteforge.studio.domain.model.VoxelStampPreset
 import com.spriteforge.studio.domain.model.VoxelTemplates
 import com.spriteforge.studio.domain.model.materialFor
 import com.spriteforge.studio.domain.model.toHexRgbString
+import com.spriteforge.studio.engine.model3d.DepthSculptProfile
 import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.engine.model3d.VoxelLimbZone
 import com.spriteforge.studio.engine.model3d.VoxelMotionPreset
+import com.spriteforge.studio.engine.vision.Photo3DSculptConfig
 import com.spriteforge.studio.ui.components.HueSlidingBar
 import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
 import com.spriteforge.studio.ui.components.ToneSlidingBar
+import com.spriteforge.studio.ui.components.VisionSwitchConfigPanel
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
@@ -153,8 +163,13 @@ fun ModelEditor3DScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val hitCache = remember { ViewportHitCache() }
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     var showLibrarySheet by remember { mutableStateOf(false) }
     var showPromptForgeDialog by remember { mutableStateOf(false) }
+    var showPhoto3DDialog by remember { mutableStateOf(false) }
+    var photo3DConfig by remember { mutableStateOf(Photo3DSculptConfig()) }
+    var photo3DAutoWalkRig by remember { mutableStateOf(false) }
     var showRenamePoseDialog by remember { mutableStateOf(false) }
     var rigsExpanded by remember { mutableStateOf(false) }
     var bottomToolsExpanded by remember { mutableStateOf(false) }
@@ -177,6 +192,25 @@ fun ModelEditor3DScreen(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) vm.exportVoxToUri(uri)
+    }
+
+    val photoTo3DGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.sculptPhotoUriTo3D(uri, photo3DConfig, autoWalkRig = photo3DAutoWalkRig)
+        }
+    }
+
+    var pending3DCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val takeCamera3DSnapLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = pending3DCameraUri
+        pending3DCameraUri = null
+        if (success && capturedUri != null) {
+            vm.sculptPhotoUriTo3D(capturedUri, photo3DConfig, autoWalkRig = photo3DAutoWalkRig)
+        }
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -222,6 +256,12 @@ fun ModelEditor3DScreen(
                             contentDescription = "Offline Prompt Forge",
                             tint = Color(0xFF38BDF8),
                             onClick = { showPromptForgeDialog = true }
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.AddAPhoto,
+                            contentDescription = "Photo / Camera to 3D",
+                            tint = Color(0xFF34D399),
+                            onClick = { showPhoto3DDialog = true }
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.FolderOpen,
@@ -1670,15 +1710,30 @@ fun ModelEditor3DScreen(
             ) {
                 Text("3D Templates & Saved Models", fontWeight = FontWeight.Bold, fontSize = 16.sp)
 
-                Button(
-                    onClick = {
-                        showLibrarySheet = false
-                        showPromptForgeDialog = true
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(" Offline Prompt-to-Voxel Forge", fontSize = 12.sp)
+                    Button(
+                        onClick = {
+                            showLibrarySheet = false
+                            showPromptForgeDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Prompt Forge", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            showLibrarySheet = false
+                            showPhoto3DDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Photo / Camera", fontSize = 12.sp)
+                    }
                 }
 
                 Row(
@@ -2044,6 +2099,148 @@ fun ModelEditor3DScreen(
                     }
                 ) {
                     Text(if (autoWalkRig) "Apply + Walk Rig" else "Apply 3D Model")
+                }
+            }
+        )
+    }
+
+    if (showPhoto3DDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhoto3DDialog = false },
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text("Photo / Camera to 3D Voxel", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    VisionSwitchConfigPanel(
+                        prefs = prefs,
+                        showDepthModelSlot = true,
+                        onFeedback = { msg ->
+                            uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                    )
+
+                    Text("3D Voxel Grid Resolution", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(16, 24, 32).forEach { grid ->
+                            FilterChip(
+                                selected = photo3DConfig.gridSize == grid,
+                                onClick = { photo3DConfig = photo3DConfig.copy(gridSize = grid) },
+                                label = { Text("${grid}³", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+
+                    Text("Sculpt Depth Profile", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DepthSculptProfile.entries.forEach { prof ->
+                            FilterChip(
+                                selected = photo3DConfig.profile == prof,
+                                onClick = { photo3DConfig = photo3DConfig.copy(profile = prof) },
+                                label = { Text(prof.label, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Extrusion Thickness", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                        Text(
+                            "${photo3DConfig.maxDepthVoxels} voxels",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF38BDF8)
+                        )
+                    }
+                    Slider(
+                        value = photo3DConfig.maxDepthVoxels.toFloat(),
+                        onValueChange = {
+                            photo3DConfig = photo3DConfig.copy(maxDepthVoxels = it.roundToInt().coerceIn(3, 12))
+                        },
+                        valueRange = 3f..12f,
+                        steps = 8
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = photo3DConfig.symmetricZ,
+                            onClick = { photo3DConfig = photo3DConfig.copy(symmetricZ = !photo3DConfig.symmetricZ) },
+                            label = { Text("Double-Sided Z", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = photo3DConfig.lockToActivePalette,
+                            onClick = {
+                                photo3DConfig = photo3DConfig.copy(
+                                    lockToActivePalette = !photo3DConfig.lockToActivePalette
+                                )
+                            },
+                            label = { Text("Lock Palette", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = photo3DAutoWalkRig,
+                            onClick = { photo3DAutoWalkRig = !photo3DAutoWalkRig },
+                            label = { Text("Auto Walk Rig", fontSize = 10.sp) }
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showPhoto3DDialog = false }) { Text("Cancel") }
+                    OutlinedButton(
+                        onClick = {
+                            showPhoto3DDialog = false
+                            photoTo3DGalleryLauncher.launch(arrayOf("image/*"))
+                        }
+                    ) {
+                        Text("Gallery")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPhoto3DDialog = false
+                        runCatching {
+                            val snapDir = File(context.cacheDir, "camera_snap").apply { mkdirs() }
+                            snapDir.listFiles()?.forEach { oldFile ->
+                                if (System.currentTimeMillis() - oldFile.lastModified() > 600_000L) {
+                                    oldFile.delete()
+                                }
+                            }
+                            val snapFile = File(snapDir, "snap3d_${System.currentTimeMillis()}.jpg")
+                            val contentUri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                snapFile
+                            )
+                            pending3DCameraUri = contentUri
+                            takeCamera3DSnapLauncher.launch(contentUri)
+                        }.onFailure { err ->
+                            pending3DCameraUri = null
+                            uiScope.launch {
+                                snackbarHostState.showSnackbar(err.message ?: "No camera app available")
+                            }
+                        }
+                    }
+                ) {
+                    Text("Snap Camera")
                 }
             }
         )

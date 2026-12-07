@@ -63,7 +63,7 @@ android {
         }
     }
     androidResources {
-        noCompress += listOf("glb", "gltf", "ktx", "filamat")
+        noCompress += listOf("glb", "gltf", "ktx", "filamat", "tflite", "onnx")
     }
     lint {
         checkReleaseBuilds = false
@@ -88,6 +88,9 @@ dependencies {
     implementation(libs.filament.gltfio)
     implementation(libs.filament.utils)
     implementation(libs.sceneview)
+    implementation(libs.mlkit.subject.segmentation)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.litert)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

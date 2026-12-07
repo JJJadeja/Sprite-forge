@@ -185,6 +185,7 @@ import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.ui.components.HueSlidingBar
 import com.spriteforge.studio.ui.components.StudioColorSlidingPanel
 import com.spriteforge.studio.ui.components.ToneSlidingBar
+import com.spriteforge.studio.ui.components.VisionSwitchConfigPanel
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
@@ -4203,6 +4204,13 @@ fun Editor2DScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    VisionSwitchConfigPanel(
+                        prefs = state.preferences,
+                        showDepthModelSlot = false,
+                        onFeedback = { msg ->
+                            uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)

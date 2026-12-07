@@ -20,6 +20,30 @@ enum class CanvasBackgroundStyle(val label: String) {
 }
 
 @Serializable
+enum class VisionPipelineMode(val label: String, val hint: String) {
+    STANDARD_OFFLINE(
+        "Standard Offline",
+        "Android 7+ built-in foreground cutout & local depth relief (0 MB setup)"
+    ),
+    CUSTOM_LOCAL_MODEL(
+        "Custom Local",
+        "Run your own .onnx or .tflite cutout/depth model from device storage"
+    ),
+    CUSTOM_SERVER(
+        "Custom Server",
+        "Send photo to your own endpoint URL (auto-falls back offline)"
+    )
+}
+
+@Serializable
+enum class CustomServerFormat(val label: String) {
+    AUTO_DETECT("Auto Detect"),
+    SPRITE_IMAGE("2D Image"),
+    DEPTH_MAP("Depth Map"),
+    VOXEL_OR_GLB("3D Model (.vox/.glb)")
+}
+
+@Serializable
 data class StudioPreferences(
     val defaultCanvasSize: Int = 32,
     val defaultBrushSize: Int = 1,
@@ -29,12 +53,24 @@ data class StudioPreferences(
     val twoFingerUndoEnabled: Boolean = true,
     val showPixelCoordsHud: Boolean = true,
     val leftHandedLayout: Boolean = false,
-    val canvasBackground: CanvasBackgroundStyle = CanvasBackgroundStyle.CHECKER_DARK
+    val canvasBackground: CanvasBackgroundStyle = CanvasBackgroundStyle.CHECKER_DARK,
+    val visionMode: VisionPipelineMode = VisionPipelineMode.STANDARD_OFFLINE,
+    val smartCutoutEnabled: Boolean = true,
+    val customCutoutModelPath: String = "",
+    val customCutoutModelName: String = "",
+    val customDepthModelPath: String = "",
+    val customDepthModelName: String = "",
+    val customServerUrl: String = "",
+    val customServerApiKey: String = "",
+    val customServerHeaderName: String = "Authorization",
+    val customServerFormat: CustomServerFormat = CustomServerFormat.AUTO_DETECT
 ) {
     fun clamped(): StudioPreferences = copy(
         defaultCanvasSize = defaultCanvasSize.coerceIn(8, 128),
         defaultBrushSize = defaultBrushSize.coerceIn(1, 3),
-        gridOpacity = gridOpacity.coerceIn(0.04f, 0.50f)
+        gridOpacity = gridOpacity.coerceIn(0.04f, 0.50f),
+        customServerUrl = customServerUrl.trim(),
+        customServerHeaderName = customServerHeaderName.trim().ifBlank { "Authorization" }
     )
 }
 

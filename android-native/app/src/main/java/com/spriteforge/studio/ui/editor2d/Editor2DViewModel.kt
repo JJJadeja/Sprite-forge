@@ -78,6 +78,7 @@ import com.spriteforge.studio.engine.filters.intensityToSpread
 import com.spriteforge.studio.engine.filters.prepareDitheredLayerExport
 import com.spriteforge.studio.engine.model3d.DepthSculptProfile
 import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
+import com.spriteforge.studio.engine.vision.VisionSpritePipeline
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -737,17 +738,20 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         val h = st0.project.height
         val resolvedConfig = config.copy(targetWidth = w, targetHeight = h)
 
+        val prefs = st0.preferences
+
         viewModelScope.launch {
+            _uiState.update { it.copy(statusBanner = "Processing photo (${prefs.visionMode.label})...") }
             runCatching {
-                withContext(Dispatchers.IO) {
-                    PhotoToPixelEngine.decodeAndConvertFromUri(
-                        context = getApplication(),
-                        uri = uri,
-                        activePalette = _uiState.value.project.palette,
-                        config = resolvedConfig
-                    )
-                }
-            }.onSuccess { result ->
+                VisionSpritePipeline.processUriTo2DSprite(
+                    context = getApplication(),
+                    uri = uri,
+                    activePalette = _uiState.value.project.palette,
+                    config = resolvedConfig,
+                    prefs = prefs
+                )
+            }.onSuccess { outcome ->
+                val result = outcome.result
                 val st = _uiState.value
                 val layer = st.project.frames.getOrNull(targetFrameIdx)?.layers?.getOrNull(targetLayerIdx)
                     ?: return@onSuccess
@@ -775,7 +779,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                 _uiState.update { cur ->
                     cur.copy(
                         project = cur.project.copy(palette = nextPalette),
-                        statusBanner = "${resolvedConfig.mode.label}: converted ${w}×$h sprite (${deltas.size} px)"
+                        statusBanner = "${outcome.engineLabel}: ${w}×$h sprite (${deltas.size} px)"
                     )
                 }
                 refreshBitmaps()

@@ -8,6 +8,9 @@ coroutines = "1.9.0"
 serialization = "1.7.3"
 filament = "1.56.0"
 sceneview = "2.2.1"
+mlkitSubjectSeg = "16.0.0-beta1"
+onnxruntime = "1.20.0"
+litert = "1.2.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.15.0" }
@@ -27,6 +30,9 @@ filament-android = { group = "com.google.android.filament", name = "filament-and
 filament-gltfio = { group = "com.google.android.filament", name = "gltfio-android", version.ref = "filament" }
 filament-utils = { group = "com.google.android.filament", name = "filament-utils-android", version.ref = "filament" }
 sceneview = { group = "io.github.sceneview", name = "sceneview", version.ref = "sceneview" }
+mlkit-subject-segmentation = { group = "com.google.android.gms", name = "play-services-mlkit-subject-segmentation", version.ref = "mlkitSubjectSeg" }
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
