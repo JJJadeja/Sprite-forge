@@ -300,7 +300,7 @@ fun Editor2DScreen(
     }
 
     val photoToPixelLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             vm.convertPhotoUriToPixelLayer(uri, selectedPhotoConfig, replaceLayer = photoReplaceLayer)
@@ -320,7 +320,7 @@ fun Editor2DScreen(
 
     LaunchedEffect(state.statusBanner) {
         val msg = state.statusBanner ?: return@LaunchedEffect
-        withTimeoutOrNull(1800L) {
+        withTimeoutOrNull(3200L) {
             snackbarHostState.showSnackbar(msg)
         }
         snackbarHostState.currentSnackbarData?.dismiss()
@@ -4291,7 +4291,7 @@ fun Editor2DScreen(
                     OutlinedButton(
                         onClick = {
                             showPhotoPixelDialog = false
-                            photoToPixelLauncher.launch(arrayOf("image/*"))
+                            photoToPixelLauncher.launch("image/*")
                         }
                     ) {
                         Text("Gallery")

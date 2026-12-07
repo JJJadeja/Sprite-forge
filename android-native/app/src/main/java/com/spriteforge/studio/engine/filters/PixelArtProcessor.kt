@@ -48,6 +48,9 @@ object PixelArtProcessor {
         val small = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, false)
         val pixels = IntArray(targetWidth * targetHeight)
         small.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
+        if (small !== source) {
+            small.recycle()
+        }
 
         if (enableAmbientOcclusion) {
             applyFakeAmbientOcclusion(pixels, targetWidth, targetHeight)
@@ -131,8 +134,9 @@ object PixelArtProcessor {
             applySoftFloorShadow(pixels, targetWidth, targetHeight)
         }
 
-        small.setPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
-        return small
+        return Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
+        }
     }
 
     private fun computeChromaticOutline(

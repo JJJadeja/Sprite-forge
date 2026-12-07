@@ -130,16 +130,25 @@ object ForegroundSubjectEngine {
     }
 
     private suspend fun runOnDeviceSubjectSegmenter(source: Bitmap): Bitmap? {
+        val safeBmp = if (source.width < 32 || source.height < 32) {
+            Bitmap.createScaledBitmap(source, max(32, source.width), max(32, source.height), true)
+        } else if (source.config != Bitmap.Config.ARGB_8888) {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            source
+        }
         val options = SubjectSegmenterOptions.Builder()
             .enableForegroundBitmap()
             .build()
         val segmenter = SubjectSegmentation.getClient(options)
         return try {
-            val input = InputImage.fromBitmap(source, 0)
+            val input = InputImage.fromBitmap(safeBmp, 0)
             suspendCancellableCoroutine { cont ->
                 segmenter.process(input)
                     .addOnSuccessListener { result ->
-                        val fg = result.foregroundBitmap
+                        val fg = result.foregroundBitmap?.let { bmp ->
+                            if (bmp.config == Bitmap.Config.ARGB_8888) bmp.copy(Bitmap.Config.ARGB_8888, true) else bmp
+                        }
                         if (cont.isActive) {
                             cont.resume(fg)
                         }
@@ -151,6 +160,9 @@ object ForegroundSubjectEngine {
                     }
             }
         } finally {
+            if (safeBmp !== source) {
+                safeBmp.recycle()
+            }
             runCatching { segmenter.close() }
         }
     }
@@ -221,7 +233,9 @@ object ForegroundSubjectEngine {
                 }
             }
         }
-        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, w, 0, 0, w, h)
+        }
     }
 
     /**
@@ -325,7 +339,9 @@ object ForegroundSubjectEngine {
             }
         }
         workBmp.recycle()
-        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(out, 0, w, 0, 0, w, h)
+        }
     }
 
     /**

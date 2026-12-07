@@ -134,9 +134,17 @@ object PhotoToPixelEngine {
 
         val processedWork = when (config.mode) {
             PhotoPixelMode.SKETCH_LINEART -> extractSketchLineArt(workPixels, workW, workH)
-            PhotoPixelMode.PHOTO_SPRITE -> stripBorderBackgroundAndSmooth(
-                workPixels, workW, workH, config.bgTolerance.coerceIn(0.05f, 0.50f)
-            )
+            PhotoPixelMode.PHOTO_SPRITE -> {
+                val stripped = stripBorderBackgroundAndSmooth(
+                    workPixels, workW, workH, config.bgTolerance.coerceIn(0.05f, 0.50f)
+                )
+                val opaqueCount = stripped.count { Color.alpha(it) >= 32 }
+                if (opaqueCount < max(12, (workW * workH) / 60)) {
+                    edgePreservingSmooth3x3(workPixels, workW, workH)
+                } else {
+                    stripped
+                }
+            }
             PhotoPixelMode.RAW_POSTERIZE -> edgePreservingSmooth3x3(workPixels, workW, workH)
         }
 
@@ -148,7 +156,9 @@ object PhotoToPixelEngine {
         }
 
         val letterboxed = fitIntoTargetGrid(croppedPixels, cropW, cropH, tw, th)
-        val workingBmp = Bitmap.createBitmap(letterboxed, tw, th, Bitmap.Config.ARGB_8888)
+        val workingBmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888).apply {
+            setPixels(letterboxed, 0, tw, 0, 0, tw, th)
+        }
 
         val resolvedPalette = if (config.lockToActivePalette && activePalette.isNotEmpty()) {
             activePalette
@@ -445,12 +455,37 @@ object PhotoToPixelEngine {
 
         val out = IntArray(tw * th)
         for (dy in 0 until drawH) {
-            val sy = ((dy * sh) / drawH).coerceIn(0, sh - 1)
+            val sy0 = ((dy * sh) / drawH).coerceIn(0, sh - 1)
+            val sy1 = (((dy + 1) * sh) / drawH).coerceIn(sy0 + 1, sh)
             for (dx in 0 until drawW) {
-                val sx = ((dx * sw) / drawW).coerceIn(0, sw - 1)
-                val c = src[sy * sw + sx]
-                if (Color.alpha(c) >= 32) {
-                    out[(offY + dy) * tw + (offX + dx)] = c
+                val sx0 = ((dx * sw) / drawW).coerceIn(0, sw - 1)
+                val sx1 = (((dx + 1) * sw) / drawW).coerceIn(sx0 + 1, sw)
+
+                var rSum = 0L
+                var gSum = 0L
+                var bSum = 0L
+                var opaqueCount = 0
+                var totalCount = 0
+                for (sy in sy0 until sy1) {
+                    val rowOff = sy * sw
+                    for (sx in sx0 until sx1) {
+                        totalCount++
+                        val c = src[rowOff + sx]
+                        if (Color.alpha(c) >= 32) {
+                            rSum += Color.red(c)
+                            gSum += Color.green(c)
+                            bSum += Color.blue(c)
+                            opaqueCount++
+                        }
+                    }
+                }
+                if (opaqueCount > 0 && opaqueCount * 3 >= totalCount) {
+                    out[(offY + dy) * tw + (offX + dx)] = Color.argb(
+                        255,
+                        (rSum / opaqueCount).toInt(),
+                        (gSum / opaqueCount).toInt(),
+                        (bSum / opaqueCount).toInt()
+                    )
                 }
             }
         }

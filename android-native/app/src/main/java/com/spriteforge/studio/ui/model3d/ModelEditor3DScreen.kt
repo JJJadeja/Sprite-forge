@@ -195,7 +195,7 @@ fun ModelEditor3DScreen(
     }
 
     val photoTo3DGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             vm.sculptPhotoUriTo3D(uri, photo3DConfig, autoWalkRig = photo3DAutoWalkRig)
@@ -215,7 +215,7 @@ fun ModelEditor3DScreen(
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        withTimeoutOrNull(1800L) {
+        withTimeoutOrNull(3200L) {
             snackbarHostState.showSnackbar(msg)
         }
         snackbarHostState.currentSnackbarData?.dismiss()
@@ -2206,7 +2206,7 @@ fun ModelEditor3DScreen(
                     OutlinedButton(
                         onClick = {
                             showPhoto3DDialog = false
-                            photoTo3DGalleryLauncher.launch(arrayOf("image/*"))
+                            photoTo3DGalleryLauncher.launch("image/*")
                         }
                     ) {
                         Text("Gallery")
