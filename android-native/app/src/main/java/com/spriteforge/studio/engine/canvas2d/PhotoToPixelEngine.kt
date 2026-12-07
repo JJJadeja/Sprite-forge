@@ -25,11 +25,11 @@ enum class PhotoPixelMode(val label: String, val hint: String) {
 
 data class PhotoToPixelConfig(
     val mode: PhotoPixelMode = PhotoPixelMode.PHOTO_SPRITE,
-    val targetWidth: Int = 48,
-    val targetHeight: Int = 48,
+    val targetWidth: Int = 64,
+    val targetHeight: Int = 64,
     val bgTolerance: Float = 0.22f,
-    val ditherStrength: Float = 0.20f,
-    val lockToActivePalette: Boolean = true,
+    val ditherStrength: Float = 0.06f,
+    val lockToActivePalette: Boolean = false,
     val addChromaticOutline: Boolean = true
 )
 
@@ -148,11 +148,17 @@ object PhotoToPixelEngine {
             PhotoPixelMode.RAW_POSTERIZE -> edgePreservingSmooth3x3(workPixels, workW, workH)
         }
 
+        val enhancedWork = if (config.mode == PhotoPixelMode.SKETCH_LINEART) {
+            processedWork
+        } else {
+            enhanceClarityAndColor(processedWork, workW, workH)
+        }
+
         // Crop tight bounding box when background was stripped so small subjects fill the sprite tile
         val (croppedPixels, cropW, cropH) = if (config.mode != PhotoPixelMode.RAW_POSTERIZE) {
-            cropTightNonEmpty(processedWork, workW, workH)
+            cropTightNonEmpty(enhancedWork, workW, workH)
         } else {
-            Triple(processedWork, workW, workH)
+            Triple(enhancedWork, workW, workH)
         }
 
         val letterboxed = fitIntoTargetGrid(croppedPixels, cropW, cropH, tw, th)
@@ -163,7 +169,17 @@ object PhotoToPixelEngine {
         val resolvedPalette = if (config.lockToActivePalette && activePalette.isNotEmpty()) {
             activePalette
         } else {
-            MedianCutQuantizer.extractPalette(workingBmp, 16).ifEmpty { activePalette }
+            val targetColorCount = if (min(tw, th) >= 64) 24 else 20
+            MedianCutQuantizer.extractPalette(workingBmp, targetColorCount).ifEmpty { activePalette }
+        }
+
+        val useOutline = config.addChromaticOutline &&
+            config.mode == PhotoPixelMode.PHOTO_SPRITE &&
+            min(tw, th) >= 32
+        val outlineMode = when {
+            !useOutline -> OutlineShaderMode.OFF
+            min(tw, th) < 40 -> OutlineShaderMode.CHROMATIC_DARK
+            else -> OutlineShaderMode.CHROMATIC_DARK
         }
 
         val finalBmp = if (config.mode == PhotoPixelMode.SKETCH_LINEART) {
@@ -176,16 +192,8 @@ object PhotoToPixelEngine {
                 palette = resolvedPalette,
                 ditherStrength = config.ditherStrength.coerceIn(0f, 0.7f),
                 ditherPattern = if (config.ditherStrength > 0.02f) BayerPattern.BAYER_2X2 else BayerPattern.NONE,
-                outlineColor = if (config.addChromaticOutline && config.mode == PhotoPixelMode.PHOTO_SPRITE) {
-                    Color.BLACK
-                } else {
-                    null
-                },
-                outlineMode = if (config.addChromaticOutline && config.mode == PhotoPixelMode.PHOTO_SPRITE) {
-                    OutlineShaderMode.CHROMATIC_DARK
-                } else {
-                    OutlineShaderMode.OFF
-                },
+                outlineColor = if (useOutline) Color.BLACK else null,
+                outlineMode = outlineMode,
                 paletteLocked = resolvedPalette.isNotEmpty(),
                 enableAmbientOcclusion = false,
                 enableFloorShadow = false
@@ -194,7 +202,7 @@ object PhotoToPixelEngine {
 
         val outPixels = IntArray(tw * th)
         finalBmp.getPixels(outPixels, 0, tw, 0, 0, tw, th)
-        val outPalette = MedianCutQuantizer.extractPalette(finalBmp, 16)
+        val outPalette = MedianCutQuantizer.extractPalette(finalBmp, 24)
         finalBmp.recycle()
 
         return PhotoToPixelResult(
@@ -203,6 +211,64 @@ object PhotoToPixelEngine {
             height = th,
             extractedPalette = outPalette.ifEmpty { resolvedPalette }
         )
+    }
+
+    /**
+     * Gentle unsharp clarity + shadow lift + vibrant midtone boost so camera photos
+     * quantize into crisp, true-color pixel art instead of washed-out mud.
+     */
+    private fun enhanceClarityAndColor(pixels: IntArray, w: Int, h: Int): IntArray {
+        val out = IntArray(w * h)
+        val hsv = FloatArray(3)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val idx = y * w + x
+                val c = pixels[idx]
+                val a = Color.alpha(c)
+                if (a < 32) continue
+
+                val cr = Color.red(c)
+                val cg = Color.green(c)
+                val cb = Color.blue(c)
+
+                // Local 3x3 average for subtle pixel-art edge crispness (unsharp mask)
+                var sr = 0
+                var sg = 0
+                var sb = 0
+                var cnt = 0
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx !in 0 until w || ny !in 0 until h) continue
+                        val nc = pixels[ny * w + nx]
+                        if (Color.alpha(nc) < 32) continue
+                        sr += Color.red(nc)
+                        sg += Color.green(nc)
+                        sb += Color.blue(nc)
+                        cnt++
+                    }
+                }
+                val mr = if (cnt > 0) sr / cnt else cr
+                val mg = if (cnt > 0) sg / cnt else cg
+                val mb = if (cnt > 0) sb / cnt else cb
+
+                val sharpR = (cr + ((cr - mr) * 0.45f)).roundToInt().coerceIn(0, 255)
+                val sharpG = (cg + ((cg - mg) * 0.45f)).roundToInt().coerceIn(0, 255)
+                val sharpB = (cb + ((cb - mb) * 0.45f)).roundToInt().coerceIn(0, 255)
+
+                Color.colorToHSV(Color.rgb(sharpR, sharpG, sharpB), hsv)
+                // Slight saturation & contrast pop so skin, clothing, and highlights stay distinct
+                hsv[1] = (hsv[1] * 1.14f).coerceIn(0f, 1f)
+                val v = hsv[2]
+                hsv[2] = (0.04f + v * 0.96f).let {
+                    if (it < 0.5f) it * 0.96f else (it + (it - 0.5f) * 0.12f)
+                }.coerceIn(0f, 1f)
+
+                out[idx] = Color.HSVToColor(a, hsv)
+            }
+        }
+        return out
     }
 
     private fun extractSketchLineArt(pixels: IntArray, w: Int, h: Int): IntArray {

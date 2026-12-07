@@ -728,15 +728,16 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
     fun convertPhotoUriToPixelLayer(
         uri: Uri,
         config: PhotoToPixelConfig,
-        replaceLayer: Boolean = true
+        replaceLayer: Boolean = true,
+        targetSize: Int? = null
     ) {
         commitFloatingSelection()
         val st0 = _uiState.value
         val targetFrameIdx = st0.activeFrameIndex
         val targetLayerIdx = st0.activeLayerIndex
-        val w = st0.project.width
-        val h = st0.project.height
-        val resolvedConfig = config.copy(targetWidth = w, targetHeight = h)
+        val targetW = (targetSize ?: st0.project.width).coerceIn(16, 128)
+        val targetH = (targetSize ?: st0.project.height).coerceIn(16, 128)
+        val resolvedConfig = config.copy(targetWidth = targetW, targetHeight = targetH)
 
         val prefs = st0.preferences
 
@@ -753,7 +754,30 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             }.onSuccess { outcome ->
                 val result = outcome.result
                 val st = _uiState.value
-                val layer = st.project.frames.getOrNull(targetFrameIdx)?.layers?.getOrNull(targetLayerIdx)
+                val needsResize = st.project.width != result.width || st.project.height != result.height
+                val baseFrames = if (needsResize) {
+                    history.clear()
+                    st.project.frames.map { frame ->
+                        frame.copy(
+                            layers = frame.layers.map { l ->
+                                l.copy(
+                                    pixels = PixelRasterizer.resizePixels(
+                                        sourcePixels = l.pixels,
+                                        oldW = st.project.width,
+                                        oldH = st.project.height,
+                                        newW = result.width,
+                                        newH = result.height,
+                                        anchor = CanvasAnchor.CENTER
+                                    )
+                                )
+                            }
+                        )
+                    }
+                } else {
+                    st.project.frames
+                }
+
+                val layer = baseFrames.getOrNull(targetFrameIdx)?.layers?.getOrNull(targetLayerIdx)
                     ?: return@onSuccess
                 if (layer.pixels.size != result.pixels.size) return@onSuccess
 
@@ -778,8 +802,15 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _uiState.update { cur ->
                     cur.copy(
-                        project = cur.project.copy(palette = nextPalette),
-                        statusBanner = "${outcome.engineLabel}: ${w}×$h sprite (${deltas.size} px)"
+                        project = cur.project.copy(
+                            width = result.width,
+                            height = result.height,
+                            frames = baseFrames,
+                            palette = nextPalette
+                        ),
+                        selectionRect = if (needsResize) null else cur.selectionRect,
+                        resetZoomToken = if (needsResize) cur.resetZoomToken + 1 else cur.resetZoomToken,
+                        statusBanner = "${outcome.engineLabel}: ${result.width}×${result.height} sprite (${deltas.size} px)"
                     )
                 }
                 refreshBitmaps()

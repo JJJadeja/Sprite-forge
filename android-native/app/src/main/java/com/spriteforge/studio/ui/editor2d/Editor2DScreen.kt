@@ -243,6 +243,7 @@ fun Editor2DScreen(
     var showPhotoPixelDialog by remember { mutableStateOf(false) }
     var selectedPhotoConfig by remember { mutableStateOf(PhotoToPixelConfig()) }
     var photoReplaceLayer by remember { mutableStateOf(true) }
+    var photoTargetSize by remember { mutableStateOf<Int?>(64) }
     var showPromptForge2DDialog by remember { mutableStateOf(false) }
 
     val exportZipLauncher = rememberLauncherForActivityResult(
@@ -303,7 +304,12 @@ fun Editor2DScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            vm.convertPhotoUriToPixelLayer(uri, selectedPhotoConfig, replaceLayer = photoReplaceLayer)
+            vm.convertPhotoUriToPixelLayer(
+                uri = uri,
+                config = selectedPhotoConfig,
+                replaceLayer = photoReplaceLayer,
+                targetSize = photoTargetSize
+            )
         }
     }
 
@@ -314,7 +320,12 @@ fun Editor2DScreen(
         val capturedUri = pendingCameraUri
         pendingCameraUri = null
         if (success && capturedUri != null) {
-            vm.convertPhotoUriToPixelLayer(capturedUri, selectedPhotoConfig, replaceLayer = photoReplaceLayer)
+            vm.convertPhotoUriToPixelLayer(
+                uri = capturedUri,
+                config = selectedPhotoConfig,
+                replaceLayer = photoReplaceLayer,
+                targetSize = photoTargetSize
+            )
         }
     }
 
@@ -4278,8 +4289,33 @@ fun Editor2DScreen(
                             label = { Text(if (photoReplaceLayer) "Replace Layer" else "Overlay", fontSize = 10.sp) }
                         )
                     }
+                    Text("Sprite Detail / Resolution", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val sizeOptions: List<Pair<Int?, String>> = listOf(
+                            null to "Canvas (${state.project.width}×${state.project.height})",
+                            48 to "48×48",
+                            64 to "64×64 (Detail)",
+                            96 to "96×96 (HD)"
+                        )
+                        sizeOptions.forEach { (sizeVal, sizeLabel) ->
+                            FilterChip(
+                                selected = photoTargetSize == sizeVal,
+                                onClick = { photoTargetSize = sizeVal },
+                                label = { Text(sizeLabel, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    val resolvedOutW = photoTargetSize ?: state.project.width
+                    val resolvedOutH = photoTargetSize ?: state.project.height
                     Text(
-                        text = "Outputs crisp ${state.project.width}×${state.project.height}px directly onto the active layer (Undoable).",
+                        text = if (photoTargetSize != null && (resolvedOutW != state.project.width || resolvedOutH != state.project.height)) {
+                            "Resizes canvas to ${resolvedOutW}×${resolvedOutH}px and outputs crisp true-color pixel art (Undoable)."
+                        } else {
+                            "Outputs crisp ${resolvedOutW}×${resolvedOutH}px directly onto the active layer (Undoable)."
+                        },
                         fontSize = 10.sp,
                         color = Color(0xFF94A3B8)
                     )

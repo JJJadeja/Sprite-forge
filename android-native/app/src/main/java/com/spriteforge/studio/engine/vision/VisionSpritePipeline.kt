@@ -412,7 +412,16 @@ object VisionSpritePipeline {
         val centerZ = grid / 2
         val maxThickness = config.maxDepthVoxels.coerceIn(2, (grid / 2).coerceAtLeast(4))
 
-        val rawGridBitmap = Bitmap.createBitmap(drawW, drawH, Bitmap.Config.ARGB_8888)
+        val croppedSrc = Bitmap.createBitmap(foreground, minX, minY, cropW, cropH)
+        val rawGridBitmap = if (croppedSrc.width == drawW && croppedSrc.height == drawH) {
+            croppedSrc.copy(Bitmap.Config.ARGB_8888, false).also {
+                if (croppedSrc !== foreground) croppedSrc.recycle()
+            }
+        } else {
+            Bitmap.createScaledBitmap(croppedSrc, drawW, drawH, true).also {
+                if (croppedSrc !== foreground && it !== croppedSrc) croppedSrc.recycle()
+            }
+        }
         val sampledDepth = FloatArray(drawW * drawH)
 
         for (dy in 0 until drawH) {
@@ -420,19 +429,15 @@ object VisionSpritePipeline {
             val depthY = ((sy * depthH) / fh).coerceIn(0, depthH - 1)
             for (dx in 0 until drawW) {
                 val sx = (minX + (dx * cropW) / drawW).coerceIn(0, fw - 1)
-                val c = fgPixels[sy * fw + sx]
-                if (Color.alpha(c) >= 40) {
-                    rawGridBitmap.setPixel(dx, dy, c)
-                    val depthX = ((sx * depthW) / fw).coerceIn(0, depthW - 1)
-                    sampledDepth[dy * drawW + dx] = depthMap[depthY * depthW + depthX].coerceIn(0f, 1f)
-                }
+                val depthX = ((sx * depthW) / fw).coerceIn(0, depthW - 1)
+                sampledDepth[dy * drawW + dx] = depthMap[depthY * depthW + depthX].coerceIn(0f, 1f)
             }
         }
 
         val palette = if (config.lockToActivePalette && activePalette.isNotEmpty()) {
             activePalette
         } else {
-            MedianCutQuantizer.extractPalette(rawGridBitmap, 20).ifEmpty { activePalette }
+            MedianCutQuantizer.extractPalette(rawGridBitmap, 24).ifEmpty { activePalette }
         }
 
         val voxelMap = LinkedHashMap<Triple<Int, Int, Int>, VoxelBlock>(drawW * drawH * 3)
