@@ -580,11 +580,11 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         syncHudBridge()
     }
 
-    fun paintPanelPixel(x: Int, y: Int) {
+    fun paintPanelPixel(x: Int, y: Int, forceErase: Boolean = false) {
         val st = _uiState.value
         val n = st.panelSize
         if (x !in 0 until n || y !in 0 until n) return
-        val color = if (st.panelEraseMode) 0 else st.panelActiveColor
+        val color = if (forceErase || st.panelEraseMode) 0 else st.panelActiveColor
         val copy = st.panelPixels.copyOf()
         var changed = false
 

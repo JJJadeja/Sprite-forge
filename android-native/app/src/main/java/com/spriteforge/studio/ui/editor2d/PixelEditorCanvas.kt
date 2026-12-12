@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +44,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,6 +58,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spriteforge.studio.data.local.CanvasBackgroundStyle
+import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.domain.model.FrameBox
 import com.spriteforge.studio.domain.model.SpritePoint
 import com.spriteforge.studio.engine.canvas2d.OnionSkinGhost
@@ -96,8 +104,14 @@ fun PixelEditorCanvas(
     referenceOffsetX: Float = 0f,
     referenceOffsetY: Float = 0f,
     valueCheckGrayscale: Boolean = false,
-    onStrokeStart: (px: Int, py: Int) -> Unit,
-    onStrokeMove: (px: Int, py: Int) -> Unit,
+    brushSize: Int = 1,
+    stylusHoverCursor: Boolean = true,
+    stylusPalmRejection: Boolean = true,
+    stylusOnlyDraw: Boolean = false,
+    stylusButtonAction: StylusButtonAction = StylusButtonAction.ERASE,
+    onToggleStylusOnlyDraw: () -> Unit = {},
+    onStrokeStart: (px: Int, py: Int, isStylus: Boolean, isEraserNib: Boolean, isBarrelPressed: Boolean, pressure: Float) -> Unit,
+    onStrokeMove: (px: Int, py: Int, isStylus: Boolean, isEraserNib: Boolean, isBarrelPressed: Boolean, pressure: Float) -> Unit,
     onStrokeEnd: () -> Unit,
     onTwoFingerUndo: () -> Unit,
     modifier: Modifier = Modifier
@@ -105,6 +119,11 @@ fun PixelEditorCanvas(
     var scale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var hoverPixel by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var hoverIsEraser by remember { mutableStateOf(false) }
+    var hoverBarrelPressed by remember { mutableStateOf(false) }
+    var hasDetectedStylus by remember { mutableStateOf(false) }
+    var lastStylusActivityMs by remember { mutableLongStateOf(0L) }
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(resetZoomToken) {
@@ -187,25 +206,96 @@ fun PixelEditorCanvas(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF070B14))
-                .pointerInput(canvasWidth, canvasHeight, tileModeEnabled) {
+                .pointerInput(canvasWidth, canvasHeight, tileModeEnabled, stylusHoverCursor) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val stylusChange = event.changes.firstOrNull {
+                                it.type == PointerType.Stylus || it.type == PointerType.Eraser
+                            }
+                            if (stylusChange != null) {
+                                hasDetectedStylus = true
+                                lastStylusActivityMs = System.currentTimeMillis()
+                                when (event.type) {
+                                    PointerEventType.Enter, PointerEventType.Move -> {
+                                        hoverPixel = if (stylusHoverCursor) screenToPixel(stylusChange.position) else null
+                                        hoverIsEraser = stylusChange.type == PointerType.Eraser
+                                        hoverBarrelPressed = event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed
+                                    }
+                                    PointerEventType.Exit -> {
+                                        hoverPixel = null
+                                        hoverIsEraser = false
+                                        hoverBarrelPressed = false
+                                    }
+                                    else -> Unit
+                                }
+                            } else if (event.type == PointerEventType.Exit) {
+                                hoverPixel = null
+                            }
+                        }
+                    }
+                }
+                .pointerInput(
+                    canvasWidth,
+                    canvasHeight,
+                    tileModeEnabled,
+                    stylusPalmRejection,
+                    stylusOnlyDraw,
+                    stylusButtonAction,
+                    twoFingerUndoEnabled
+                ) {
                     awaitEachGesture {
                         val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        val isStylus = firstDown.type == PointerType.Stylus || firstDown.type == PointerType.Eraser
+                        val isEraserNib = firstDown.type == PointerType.Eraser
+                        if (isStylus) {
+                            hasDetectedStylus = true
+                            lastStylusActivityMs = System.currentTimeMillis()
+                        }
+
+                        val nowMs = System.currentTimeMillis()
+                        val palmRejected = !isStylus && stylusPalmRejection &&
+                            (hoverPixel != null || (nowMs - lastStylusActivityMs) in 0L..450L)
+                        val fingerPanOnly = !isStylus && stylusOnlyDraw
+
                         var isMultiTouch = false
                         var twoFingerStartTime = 0L
                         var maxPointers = 1
                         var totalPanDistance = 0f
                         var strokeActive = false
+                        var barrelPanActive = isStylus &&
+                            stylusButtonAction == StylusButtonAction.PAN &&
+                            (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed)
+                        var lastPanPos = firstDown.position
 
-                        val firstPixel = screenToPixel(firstDown.position)
-                        if (firstPixel != null) {
-                            strokeActive = true
-                            onStrokeStart(firstPixel.first, firstPixel.second)
+                        if (!palmRejected && !fingerPanOnly && !barrelPanActive) {
+                            val firstPixel = screenToPixel(firstDown.position)
+                            if (firstPixel != null) {
+                                strokeActive = true
+                                val downBarrel = currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed
+                                onStrokeStart(
+                                    firstPixel.first,
+                                    firstPixel.second,
+                                    isStylus,
+                                    isEraserNib,
+                                    downBarrel,
+                                    firstDown.pressure
+                                )
+                            }
                         }
 
                         do {
                             val event = awaitPointerEvent()
                             val pressedCount = event.changes.count { it.pressed }
                             if (pressedCount > maxPointers) maxPointers = pressedCount
+
+                            val eventHasStylus = event.changes.any {
+                                it.type == PointerType.Stylus || it.type == PointerType.Eraser
+                            }
+                            if (eventHasStylus) {
+                                hasDetectedStylus = true
+                                lastStylusActivityMs = System.currentTimeMillis()
+                            }
 
                             if (pressedCount >= 2) {
                                 if (!isMultiTouch) {
@@ -216,35 +306,70 @@ fun PixelEditorCanvas(
                                         onStrokeEnd()
                                     }
                                 }
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                val centroid = event.calculateCentroid()
+                                if (!palmRejected || pressedCount == 2) {
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    val centroid = event.calculateCentroid()
 
-                                val nextScale = (scale * zoomChange).coerceIn(0.5f, 16f)
-                                val scaleRatio = nextScale / scale
-                                val center = Offset(viewSize.width / 2f, viewSize.height / 2f)
-                                val rel = centroid - center - panOffset
+                                    val nextScale = (scale * zoomChange).coerceIn(0.5f, 32f)
+                                    val scaleRatio = nextScale / scale
+                                    val center = Offset(viewSize.width / 2f, viewSize.height / 2f)
+                                    val rel = centroid - center - panOffset
 
-                                panOffset += panChange + rel * (1f - scaleRatio)
-                                scale = nextScale
-                                totalPanDistance += panChange.getDistance()
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    panOffset += panChange + rel * (1f - scaleRatio)
+                                    scale = nextScale
+                                    totalPanDistance += panChange.getDistance()
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
                             } else if (!isMultiTouch && pressedCount == 1) {
                                 val change = event.changes.first()
-                                val px = screenToPixel(change.position)
-                                if (px != null) {
-                                    if (!strokeActive) {
-                                        strokeActive = true
-                                        onStrokeStart(px.first, px.second)
+                                val chIsStylus = change.type == PointerType.Stylus || change.type == PointerType.Eraser
+                                val chEraser = change.type == PointerType.Eraser
+                                val barrelPressed = event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed
+                                hoverBarrelPressed = chIsStylus && barrelPressed
+
+                                if (fingerPanOnly) {
+                                    val delta = change.position - lastPanPos
+                                    lastPanPos = change.position
+                                    panOffset += delta
+                                    change.consume()
+                                } else if (palmRejected) {
+                                    change.consume()
+                                } else if (barrelPanActive || (chIsStylus && stylusButtonAction == StylusButtonAction.PAN && barrelPressed)) {
+                                    if (!barrelPanActive) {
+                                        barrelPanActive = true
+                                        if (strokeActive) {
+                                            strokeActive = false
+                                            onStrokeEnd()
+                                        }
+                                        lastPanPos = change.position
                                     } else {
-                                        onStrokeMove(px.first, px.second)
+                                        val delta = change.position - lastPanPos
+                                        lastPanPos = change.position
+                                        panOffset += delta
                                     }
+                                    change.consume()
+                                } else {
+                                    val px = screenToPixel(change.position)
+                                    if (px != null) {
+                                        if (chIsStylus && stylusHoverCursor) {
+                                            hoverPixel = px
+                                            hoverIsEraser = chEraser
+                                        }
+                                        if (!strokeActive) {
+                                            strokeActive = true
+                                            onStrokeStart(px.first, px.second, chIsStylus, chEraser, barrelPressed, change.pressure)
+                                        } else {
+                                            onStrokeMove(px.first, px.second, chIsStylus, chEraser, barrelPressed, change.pressure)
+                                        }
+                                    }
+                                    change.consume()
                                 }
-                                change.consume()
                             }
                         } while (event.changes.any { it.pressed })
 
                         if (strokeActive) onStrokeEnd()
+                        hoverBarrelPressed = false
 
                         val tapDuration = System.currentTimeMillis() - twoFingerStartTime
                         if (twoFingerUndoEnabled && isMultiTouch && maxPointers == 2 && tapDuration < 240L && totalPanDistance < 24f) {
@@ -520,15 +645,60 @@ fun PixelEditorCanvas(
                     )
                 }
             }
+            if (stylusHoverCursor) {
+                hoverPixel?.let { (hx, hy) ->
+                    val halfSpan = (brushSize.coerceIn(1, 6) - 1) / 2
+                    val rx = ox + (hx - halfSpan) * totalScale
+                    val ry = oy + (hy - halfSpan) * totalScale
+                    val rSize = brushSize.coerceIn(1, 6) * totalScale
+                    val reticleColor = when {
+                        hoverIsEraser -> Color(0xFFF87171)
+                        hoverBarrelPressed && stylusButtonAction == StylusButtonAction.ERASE -> Color(0xFFF87171)
+                        hoverBarrelPressed && stylusButtonAction == StylusButtonAction.EYEDROPPER -> Color(0xFFFACC15)
+                        hoverBarrelPressed && stylusButtonAction == StylusButtonAction.PAN -> Color(0xFF94A3B8)
+                        else -> Color(0xFF38BDF8)
+                    }
+                    drawRect(
+                        color = reticleColor.copy(alpha = 0.22f),
+                        topLeft = Offset(rx, ry),
+                        size = Size(rSize, rSize)
+                    )
+                    drawRect(
+                        color = reticleColor,
+                        topLeft = Offset(rx, ry),
+                        size = Size(rSize, rSize),
+                        style = Stroke(width = 2.4f)
+                    )
+                }
+            }
         }
 
-        if (showCoordsHud && !cursorHudLabel.isNullOrBlank()) {
+        val activeHudText = when {
+            showCoordsHud && !cursorHudLabel.isNullOrBlank() -> cursorHudLabel
+            showCoordsHud && stylusHoverCursor && hoverPixel != null -> {
+                val hx = hoverPixel!!.first
+                val hy = hoverPixel!!.second
+                val modeTag = when {
+                    hoverIsEraser -> "Pen Erase"
+                    hoverBarrelPressed -> "Pen ${stylusButtonAction.label}"
+                    else -> "Pen"
+                }
+                "$modeTag X:$hx Y:$hy"
+            }
+            else -> null
+        }
+
+        if (activeHudText != null) {
             Text(
-                text = cursorHudLabel,
+                text = activeHudText,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF38BDF8),
+                color = if (hoverIsEraser || (hoverBarrelPressed && stylusButtonAction == StylusButtonAction.ERASE)) {
+                    Color(0xFFFCA5A5)
+                } else {
+                    Color(0xFF38BDF8)
+                },
                 modifier = Modifier
                     .align(if (leftHandedLayout) Alignment.TopEnd else Alignment.TopStart)
                     .padding(10.dp)
@@ -567,6 +737,38 @@ fun PixelEditorCanvas(
                     .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
+        }
+
+        if (stylusOnlyDraw || hasDetectedStylus) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .align(if (leftHandedLayout) Alignment.BottomStart else Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (stylusOnlyDraw) Color(0xCC0369A1) else Color(0xCC0F172A))
+                    .border(
+                        1.dp,
+                        if (stylusOnlyDraw) Color(0xFF38BDF8) else Color(0xFF334155),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .clickable(onClick = onToggleStylusOnlyDraw)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = if (stylusOnlyDraw) Icons.Default.Lock else Icons.Default.Edit,
+                    contentDescription = "S Pen Only Mode",
+                    tint = if (stylusOnlyDraw) Color.White else Color(0xFF38BDF8),
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = if (stylusOnlyDraw) "Pen Lock" else "S Pen",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+            }
         }
 
         val isTransformed = abs(scale - 1f) > 0.06f || panOffset.getDistance() > 14f

@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -152,6 +153,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
 import kotlinx.coroutines.launch
 import com.spriteforge.studio.data.local.CanvasBackgroundStyle
+import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.domain.model.BayerPattern
 import com.spriteforge.studio.domain.model.BuiltInPalettes
 import com.spriteforge.studio.domain.model.BuiltInSkinSwap
@@ -367,6 +369,12 @@ fun Editor2DScreen(
                             onClick = vm::redo
                         )
                         StudioHeaderAction(
+                            icon = Icons.Default.AddAPhoto,
+                            contentDescription = "Photo / Camera to Pixel",
+                            tint = Color(0xFF34D399),
+                            onClick = { showPhotoPixelDialog = true }
+                        )
+                        StudioHeaderAction(
                             icon = Icons.Default.AutoAwesome,
                             contentDescription = "Motion & FX Lab (Puppet, Shatter, Gear)",
                             highlighted = true,
@@ -388,6 +396,31 @@ fun Editor2DScreen(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false }
                             ) {
+                                MenuSectionHeader("Create & AI")
+                                DropdownMenuItem(
+                                    text = { Text("Prompt → Sprite Forge") },
+                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF38BDF8)) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPromptForge2DDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Photo / Camera to Pixel") },
+                                    leadingIcon = { Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = Color(0xFF34D399)) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPhotoPixelDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import & Slice PNG Sheet") },
+                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        importSpriteSheetLauncher.launch(arrayOf("image/*"))
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Projects & New Canvas") },
                                     leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
@@ -397,6 +430,8 @@ fun Editor2DScreen(
                                         showProjectsSheet = true
                                     }
                                 )
+                                HorizontalDivider()
+                                MenuSectionHeader("3D & Playtest")
                                 DropdownMenuItem(
                                     text = { Text("Extrude Frame to 3D (Depth Sculptor)") },
                                     leadingIcon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
@@ -415,6 +450,8 @@ fun Editor2DScreen(
                                         }
                                     }
                                 )
+                                HorizontalDivider()
+                                MenuSectionHeader("Canvas & Guides")
                                 DropdownMenuItem(
                                     text = { Text(if (state.showGrid) "Hide Pixel Grid" else "Show Pixel Grid") },
                                     leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null) },
@@ -456,14 +493,6 @@ fun Editor2DScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Pivot, Sockets & Hitboxes") },
-                                    leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showRigBoundsSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = {
                                         Text(
                                             if (state.referenceBitmap != null) "Reference Trace Overlay (Active)"
@@ -477,22 +506,6 @@ fun Editor2DScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Import & Slice PNG Sheet") },
-                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        importSpriteSheetLauncher.launch(arrayOf("image/*"))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Photo / Sketch to Pixel") },
-                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showPhotoPixelDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Resize & Trim Canvas") },
                                     leadingIcon = { Icon(Icons.Default.Crop, contentDescription = null) },
                                     onClick = {
@@ -501,13 +514,23 @@ fun Editor2DScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Export Preview & Timing") },
-                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
+                                    text = { Text("Pivot, Sockets & Hitboxes") },
+                                    leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        showSheetInspector = true
+                                        showRigBoundsSheet = true
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Reset Canvas Zoom") },
+                                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.requestResetZoom()
+                                    }
+                                )
+                                HorizontalDivider()
+                                MenuSectionHeader("FX & Palette")
                                 DropdownMenuItem(
                                     text = { Text("Shading & Cleanup FX") },
                                     leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null) },
@@ -548,15 +571,16 @@ fun Editor2DScreen(
                                         vm.remapLayerToPalette()
                                     }
                                 )
+                                HorizontalDivider()
+                                MenuSectionHeader("Import & Export")
                                 DropdownMenuItem(
-                                    text = { Text("Reset Canvas Zoom") },
-                                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null) },
+                                    text = { Text("Export Preview & Timing") },
+                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        vm.requestResetZoom()
+                                        showSheetInspector = true
                                     }
                                 )
-                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("Import .sforge / ZIP") },
                                     leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
@@ -1277,6 +1301,14 @@ fun Editor2DScreen(
                 referenceOffsetX = state.referenceOffsetX,
                 referenceOffsetY = state.referenceOffsetY,
                 valueCheckGrayscale = state.valueCheckGrayscale,
+                brushSize = state.brushSize,
+                stylusHoverCursor = state.preferences.stylusHoverCursor,
+                stylusPalmRejection = state.preferences.stylusPalmRejection,
+                stylusOnlyDraw = state.preferences.stylusOnlyDraw,
+                stylusButtonAction = state.preferences.stylusButtonAction,
+                onToggleStylusOnlyDraw = {
+                    vm.updatePreferences { it.copy(stylusOnlyDraw = !it.stylusOnlyDraw) }
+                },
                 onStrokeStart = vm::onStrokeStart,
                 onStrokeMove = vm::onStrokeMove,
                 onStrokeEnd = vm::onStrokeEnd,
@@ -2011,7 +2043,7 @@ fun Editor2DScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(16, 32, 64).forEach { dim ->
+                    listOf(16, 32, 48, 64).forEach { dim ->
                         FilterChip(
                             selected = prefs.defaultCanvasSize == dim,
                             onClick = { vm.updatePreferences { it.copy(defaultCanvasSize = dim) } },
@@ -2057,6 +2089,48 @@ fun Editor2DScreen(
                         onClick = { vm.updatePreferences { it.copy(showGridByDefault = !it.showGridByDefault) } },
                         label = { Text("Grid On", fontSize = 11.sp) }
                     )
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B))
+
+                Text("S Pen & Stylus Hardware", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF38BDF8))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = prefs.stylusHoverCursor,
+                        onClick = { vm.updatePreferences { it.copy(stylusHoverCursor = !it.stylusHoverCursor) } },
+                        label = { Text("Air Hover Cursor", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.stylusPalmRejection,
+                        onClick = { vm.updatePreferences { it.copy(stylusPalmRejection = !it.stylusPalmRejection) } },
+                        label = { Text("Palm Rejection", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.stylusOnlyDraw,
+                        onClick = { vm.updatePreferences { it.copy(stylusOnlyDraw = !it.stylusOnlyDraw) } },
+                        label = { Text("S Pen Only Draw", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = prefs.stylusPressureSize,
+                        onClick = { vm.updatePreferences { it.copy(stylusPressureSize = !it.stylusPressureSize) } },
+                        label = { Text("Pressure → Size", fontSize = 11.sp) }
+                    )
+                }
+                Text("Stylus Side Button Action", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    StylusButtonAction.entries.forEach { action ->
+                        FilterChip(
+                            selected = prefs.stylusButtonAction == action,
+                            onClick = { vm.updatePreferences { it.copy(stylusButtonAction = action) } },
+                            label = { Text(action.label, fontSize = 11.sp) }
+                        )
+                    }
                 }
             }
         }
@@ -2193,7 +2267,7 @@ fun Editor2DScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(16, 24, 32, 48, 64).forEach { dim ->
+                    listOf(16, 24, 32, 48, 64, 96).forEach { dim ->
                         FilterChip(
                             selected = widthText == dim.toString() && heightText == dim.toString(),
                             onClick = {
@@ -3729,16 +3803,16 @@ fun Editor2DScreen(
     if (showGesturesDialog) {
         AlertDialog(
             onDismissRequest = { showGesturesDialog = false },
-            title = { Text("Touch Gestures & Studio Guide", fontWeight = FontWeight.Bold) },
+            title = { Text("Touch, S Pen & Studio Guide", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("• 1-Finger Drag (2D): Draw, Line/Rect/Circle preview, Select marquee, Fill, or Move.", fontSize = 13.sp)
-                    Text("• Select Bar: Copy, Cut, Paste, Flip H/V, Rot 90°, and RotSprite ±15°/±45°.", fontSize = 13.sp)
-                    Text("• Pinch / 2-Finger Drag (2D): Smooth zoom & pan canvas.", fontSize = 13.sp)
+                    Text("• 1-Finger / S Pen Drag (2D): Draw, Line/Rect/Circle preview, Select marquee, Fill, or Move.", fontSize = 13.sp)
+                    Text("• S Pen Air Hover (2D / 3D): Hover above screen to preview pixel brush or target voxel face.", fontSize = 13.sp)
+                    Text("• S Pen Side Button & Tail Eraser: Hold barrel button to Temp Erase, Color Pick, or Pan (customizable in Studio Preferences). Flipped stylus tail erases automatically.", fontSize = 13.sp)
+                    Text("• S Pen Pen Lock & Palm Rejection: Turn on 'S Pen Only Draw' so fingers pan & pinch without accidental marks.", fontSize = 13.sp)
+                    Text("• Pinch / 2-Finger Drag (2D / 3D): Smooth zoom & pan canvas or 3D camera.", fontSize = 13.sp)
                     Text("• 2-Finger Quick Tap (2D): Instant haptic Undo.", fontSize = 13.sp)
                     Text("• Hold Any Tool (2D / 3D): Open Brush, Shape, Stamp, Symmetry & Camera settings.", fontSize = 13.sp)
-                    Text("• Color Sliding Bar: Slide across Hue & Tone bars or switch to palette swatches.", fontSize = 13.sp)
-                    Text("• 3D Studio & Baker: Sculpt voxels, import/export .VOX, export .GLB, GIF, Godot .tres & Unity JSON.", fontSize = 13.sp)
                 }
             },
             confirmButton = {
@@ -3817,16 +3891,31 @@ fun Editor2DScreen(
                     }
 
                     if (tool == CanvasTool.PENCIL || tool == CanvasTool.ERASER) {
-                        FilterChip(
-                            selected = state.pixelPerfectEnabled,
-                            onClick = vm::togglePixelPerfect,
-                            label = {
-                                Text(
-                                    if (state.pixelPerfectEnabled) "Pixel-Perfect: ON (Jaggy-free)" else "Pixel-Perfect: OFF",
-                                    fontSize = 11.sp
-                                )
-                            }
-                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = state.pixelPerfectEnabled,
+                                onClick = vm::togglePixelPerfect,
+                                label = {
+                                    Text(
+                                        if (state.pixelPerfectEnabled) "Pixel-Perfect: ON" else "Pixel-Perfect: OFF",
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            )
+                            FilterChip(
+                                selected = state.preferences.stylusPressureSize,
+                                onClick = { vm.updatePreferences { it.copy(stylusPressureSize = !it.stylusPressureSize) } },
+                                label = { Text("S Pen Pressure", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = state.preferences.stylusOnlyDraw,
+                                onClick = { vm.updatePreferences { it.copy(stylusOnlyDraw = !it.stylusOnlyDraw) } },
+                                label = { Text("S Pen Only", fontSize = 11.sp) }
+                            )
+                        }
                     }
 
                     if (tool == CanvasTool.SHADE) {
@@ -4207,6 +4296,7 @@ fun Editor2DScreen(
     if (showPhotoPixelDialog) {
         AlertDialog(
             onDismissRequest = { showPhotoPixelDialog = false },
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text("Photo / Paper-Sketch to Pixel", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(
@@ -4658,4 +4748,16 @@ private fun ToolButton(
             color = if (active) Color(0xFF38BDF8) else Color(0xFF94A3B8)
         )
     }
+}
+
+@Composable
+private fun MenuSectionHeader(title: String) {
+    Text(
+        text = title.uppercase(),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        color = Color(0xFF38BDF8),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+    )
 }

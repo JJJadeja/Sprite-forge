@@ -8,8 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,7 +52,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +67,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.spriteforge.studio.data.local.StudioPreferencesStore
+import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.engine.tilemap.AutoBiomeTheme
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
@@ -92,7 +100,10 @@ fun TilemapScreen(
     vm: TilemapViewModel = viewModel()
 ) {
     val state by vm.uiState.collectAsState()
+    val prefs by StudioPreferencesStore.preferences.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    var hoverTileCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var hoverTileEraser by remember { mutableStateOf(false) }
 
     BackHandler(enabled = state.isPlayTestMode) {
         vm.togglePlayTestMode()
@@ -314,17 +325,42 @@ fun TilemapScreen(
                         .fillMaxSize()
                         .pointerInput(
                             state.gridSize,
-                            state.toolMode,
-                            state.selectedTileId,
-                            state.brushRotationSteps,
-                            state.activeLayer,
-                            state.autoTileEnabled
+                            prefs.stylusHoverCursor,
+                            prefs.stylusButtonAction
                         ) {
-                            detectTapGestures { offset ->
-                                val cellPx = size.width.toFloat() / state.gridSize
-                                val gx = floor(offset.x / cellPx).toInt()
-                                val gy = floor(offset.y / cellPx).toInt()
-                                vm.interactWithCell(gx, gy, isDrag = false)
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val stylus = event.changes.firstOrNull {
+                                        it.type == PointerType.Stylus || it.type == PointerType.Eraser
+                                    }
+                                    if (stylus != null) {
+                                        val barrel = event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed
+                                        hoverTileEraser = stylus.type == PointerType.Eraser ||
+                                            (barrel && prefs.stylusButtonAction == StylusButtonAction.ERASE)
+                                        when (event.type) {
+                                            PointerEventType.Enter, PointerEventType.Move -> {
+                                                if (prefs.stylusHoverCursor) {
+                                                    val cellPx = size.width.toFloat() / state.gridSize
+                                                    val gx = floor(stylus.position.x / cellPx).toInt()
+                                                    val gy = floor(stylus.position.y / cellPx).toInt()
+                                                    hoverTileCell = if (gx in 0 until state.gridSize && gy in 0 until state.gridSize) {
+                                                        gx to gy
+                                                    } else null
+                                                } else {
+                                                    hoverTileCell = null
+                                                }
+                                            }
+                                            PointerEventType.Exit -> {
+                                                hoverTileCell = null
+                                                hoverTileEraser = false
+                                            }
+                                            else -> Unit
+                                        }
+                                    } else if (event.type == PointerEventType.Exit) {
+                                        hoverTileCell = null
+                                    }
+                                }
                             }
                         }
                         .pointerInput(
@@ -333,14 +369,48 @@ fun TilemapScreen(
                             state.selectedTileId,
                             state.brushRotationSteps,
                             state.activeLayer,
-                            state.autoTileEnabled
+                            state.autoTileEnabled,
+                            prefs.stylusOnlyDraw,
+                            prefs.stylusButtonAction
                         ) {
-                            detectDragGestures { change, _ ->
-                                change.consume()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val downIsStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                                if (prefs.stylusOnlyDraw && !downIsStylus) {
+                                    do {
+                                        val ev = awaitPointerEvent()
+                                        ev.changes.forEach { it.consume() }
+                                    } while (ev.changes.any { it.pressed })
+                                    return@awaitEachGesture
+                                }
+
                                 val cellPx = size.width.toFloat() / state.gridSize
-                                val gx = floor(change.position.x / cellPx).toInt()
-                                val gy = floor(change.position.y / cellPx).toInt()
-                                vm.interactWithCell(gx, gy, isDrag = true)
+                                val downForceErase = down.type == PointerType.Eraser ||
+                                    (downIsStylus && prefs.stylusButtonAction == StylusButtonAction.ERASE &&
+                                        (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed))
+                                vm.interactWithCell(
+                                    floor(down.position.x / cellPx).toInt(),
+                                    floor(down.position.y / cellPx).toInt(),
+                                    isDrag = false,
+                                    forceErase = downForceErase
+                                )
+
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val ch = event.changes.firstOrNull { it.pressed } ?: continue
+                                    val chIsStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
+                                    val forceErase = ch.type == PointerType.Eraser ||
+                                        (chIsStylus && prefs.stylusButtonAction == StylusButtonAction.ERASE &&
+                                            (event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed))
+                                    val gx = floor(ch.position.x / cellPx).toInt()
+                                    val gy = floor(ch.position.y / cellPx).toInt()
+                                    if (chIsStylus && prefs.stylusHoverCursor) {
+                                        hoverTileCell = if (gx in 0 until state.gridSize && gy in 0 until state.gridSize) gx to gy else null
+                                        hoverTileEraser = forceErase
+                                    }
+                                    vm.interactWithCell(gx, gy, isDrag = true, forceErase = forceErase)
+                                    ch.consume()
+                                } while (event.changes.any { it.pressed })
                             }
                         }
                 ) {
@@ -399,6 +469,22 @@ fun TilemapScreen(
                             val py = i * cellH
                             drawLine(gridColor, Offset(px, 0f), Offset(px, size.height), strokeWidth = 1f)
                             drawLine(gridColor, Offset(0f, py), Offset(size.width, py), strokeWidth = 1f)
+                        }
+                    }
+                    if (prefs.stylusHoverCursor) {
+                        hoverTileCell?.let { (hx, hy) ->
+                            val col = if (hoverTileEraser) Color(0xFFF87171) else Color(0xFF38BDF8)
+                            drawRect(
+                                color = col.copy(alpha = 0.22f),
+                                topLeft = Offset(hx * cellW, hy * cellH),
+                                size = Size(cellW, cellH)
+                            )
+                            drawRect(
+                                color = col,
+                                topLeft = Offset(hx * cellW, hy * cellH),
+                                size = Size(cellW, cellH),
+                                style = Stroke(width = 2.4f)
+                            )
                         }
                     }
                     }

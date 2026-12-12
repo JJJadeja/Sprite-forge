@@ -22,6 +22,7 @@ import com.spriteforge.studio.domain.model.materialFor
 import com.spriteforge.studio.domain.model.normalizedVoxelColor
 import com.spriteforge.studio.domain.model.toHexRgbString
 import com.spriteforge.studio.engine.baker3d.GlbVoxelExporter
+import com.spriteforge.studio.engine.baker3d.ObjVoxelExporter
 import com.spriteforge.studio.engine.baker3d.VoxFileCodec
 import com.spriteforge.studio.engine.model3d.OfflinePromptForgeEngine
 import com.spriteforge.studio.engine.model3d.VoxelAutoRigEngine
@@ -100,6 +101,8 @@ data class ModelEditor3DUiState(
     val cameraYawDeg: Float = CameraPreset.ISOMETRIC.yawOffsetDeg,
     val cameraPitchDeg: Float = CameraPreset.ISOMETRIC.pitchDeg,
     val cameraZoom: Float = 1.0f,
+    val cameraPanX: Float = 0f,
+    val cameraPanY: Float = 0f,
     val isolatedSliceY: Int? = null,
     val sliceClipboardCount: Int = 0,
     val showLimbZoneOverlay: Boolean = false,
@@ -259,6 +262,8 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
                 cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
                 cameraZoom = 1.0f,
+                cameraPanX = 0f,
+                cameraPanY = 0f,
                 statusMessage = "Depth-Sculpted ${seed.sourceName} (${seed.profileLabel}, ${seed.voxels.size} voxels)"
             )
         }
@@ -537,7 +542,11 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 while (_uiState.value.isPlayingAnimation) {
                     val cur = _uiState.value
                     val count = cur.keyframes.size.coerceAtLeast(1)
-                    delay(1000L / cur.animationFps.coerceIn(1, 24))
+                    val curKf = cur.keyframes.getOrNull(cur.activeKeyframeIndex)
+                    val baseMs = (curKf?.durationMs ?: 180).coerceIn(60, 600)
+                    val speedMultiplier = 6f / cur.animationFps.coerceIn(1, 24).toFloat()
+                    val stepDelayMs = (baseMs * speedMultiplier).toLong().coerceIn(50L, 1200L)
+                    delay(stepDelayMs)
                     val nextIdx = (cur.activeKeyframeIndex + 1) % count
                     _uiState.update { state ->
                         state.copy(
@@ -746,6 +755,34 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 val tz = (block.z + nz).coerceIn(0, st.gridSize - 1)
                 stampPresetAt(tx, ty, tz)
             }
+        }
+    }
+
+    fun onStylusQuickErase(block: VoxelBlock) {
+        val st = _uiState.value
+        val targets = symmetryCoords(block.x, block.y, block.z, st.gridSize, st.symmetryX, st.symmetryY, st.symmetryZ).toHashSet()
+        val filtered = st.voxels.filterNot { Triple(it.x, it.y, it.z) in targets }
+        if (filtered.size != st.voxels.size) {
+            pushUndoSnapshot()
+            _uiState.update { cur ->
+                cur.copy(
+                    voxels = filtered,
+                    keyframes = syncPose(filtered, cur.keyframes, cur.activeKeyframeIndex),
+                    canUndo = undoStack.isNotEmpty()
+                )
+            }
+            scheduleAutoSave()
+        }
+    }
+
+    fun onStylusQuickPick(block: VoxelBlock) {
+        val norm = block.colorArgb.normalizedVoxelColor()
+        _uiState.update {
+            it.copy(
+                activeColor = norm,
+                selectedMaterialColor = norm,
+                statusMessage = "S Pen picked ${norm.toHexRgbString()}"
+            )
         }
     }
 
@@ -1049,6 +1086,8 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                     palette = if (loaded.palette.isNotEmpty()) loaded.palette else it.palette,
                     selectedMaterialColor = firstColor,
                     isolatedSliceY = null,
+                    cameraPanX = 0f,
+                    cameraPanY = 0f,
                     canUndo = false,
                     statusMessage = "Loaded ${loaded.name}"
                 )
@@ -1096,6 +1135,8 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
                 cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
                 cameraZoom = 1.0f,
+                cameraPanX = 0f,
+                cameraPanY = 0f,
                 canUndo = undoStack.isNotEmpty(),
                 statusMessage = "Loaded template: ${template.name}"
             )
@@ -1157,6 +1198,8 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
                 cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
                 cameraZoom = 1.0f,
+                cameraPanX = 0f,
+                cameraPanY = 0f,
                 canUndo = undoStack.isNotEmpty(),
                 statusMessage = "Forged ${forged.summary}$rigTag"
             )
@@ -1229,6 +1272,8 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                         cameraYawDeg = CameraPreset.ISOMETRIC.yawOffsetDeg,
                         cameraPitchDeg = CameraPreset.ISOMETRIC.pitchDeg,
                         cameraZoom = 1.0f,
+                        cameraPanX = 0f,
+                        cameraPanY = 0f,
                         canUndo = undoStack.isNotEmpty(),
                         statusMessage = "${outcome.engineLabel}: ${firstVoxels.size} voxels (${outcome.gridSize}³)$rigTag"
                     )
@@ -1346,6 +1391,75 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 keyframes = syncPose(surface, cur.keyframes, cur.activeKeyframeIndex),
                 canUndo = undoStack.isNotEmpty(),
                 statusMessage = "Hollowed $removed hidden interior voxels"
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun subdivideVoxels2x() {
+        val st = _uiState.value
+        if (st.voxels.isEmpty()) {
+            _uiState.update { it.copy(statusMessage = "Add voxels first before subdividing for tiny details") }
+            return
+        }
+        if (st.gridSize > 24) {
+            _uiState.update {
+                it.copy(statusMessage = "Grid ${st.gridSize}³ is already at max tiny-detail resolution (48³ limit)")
+            }
+            return
+        }
+        playbackJob?.cancel()
+        val newGrid = (st.gridSize * 2).coerceIn(16, 48)
+        fun subdividePose(src: List<VoxelBlock>): List<VoxelBlock> {
+            val baseList = if (src.size > 900) {
+                val occ = src.mapTo(HashSet()) { Triple(it.x, it.y, it.z) }
+                src.filter { v ->
+                    !(Triple(v.x - 1, v.y, v.z) in occ &&
+                        Triple(v.x + 1, v.y, v.z) in occ &&
+                        Triple(v.x, v.y - 1, v.z) in occ &&
+                        Triple(v.x, v.y + 1, v.z) in occ &&
+                        Triple(v.x, v.y, v.z - 1) in occ &&
+                        Triple(v.x, v.y, v.z + 1) in occ)
+                }
+            } else {
+                src
+            }
+            val out = ArrayList<VoxelBlock>(baseList.size * 8)
+            for (v in baseList) {
+                val bx = v.x * 2
+                val by = v.y * 2
+                val bz = v.z * 2
+                for (dx in 0..1) {
+                    for (dy in 0..1) {
+                        for (dz in 0..1) {
+                            val nx = bx + dx
+                            val ny = by + dy
+                            val nz = bz + dz
+                            if (nx in 0 until newGrid && ny in 0 until newGrid && nz in 0 until newGrid) {
+                                out.add(VoxelBlock(nx, ny, nz, v.colorArgb))
+                            }
+                        }
+                    }
+                }
+            }
+            return out
+        }
+
+        val updatedKeyframes = st.keyframes.map { kf ->
+            kf.copy(voxels = subdividePose(kf.voxels))
+        }
+        val activeVoxels = updatedKeyframes.getOrNull(st.activeKeyframeIndex)?.voxels
+            ?: subdividePose(st.voxels)
+        undoStack.clear()
+        _uiState.update { cur ->
+            cur.copy(
+                gridSize = newGrid,
+                voxels = activeVoxels,
+                keyframes = updatedKeyframes,
+                isolatedSliceY = cur.isolatedSliceY?.let { (it * 2).coerceIn(0, newGrid - 1) },
+                isPlayingAnimation = false,
+                canUndo = false,
+                statusMessage = "Subdivided to ${newGrid}³ (${activeVoxels.size} tiny voxels) — pinch zoom up to 5×"
             )
         }
         scheduleAutoSave()
@@ -1557,7 +1671,17 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun zoomBy(factor: Float) {
         _uiState.update { st ->
-            st.copy(cameraZoom = (st.cameraZoom * factor).coerceIn(0.6f, 2.4f))
+            st.copy(cameraZoom = (st.cameraZoom * factor).coerceIn(0.6f, 5.0f))
+        }
+    }
+
+    fun panBy(deltaX: Float, deltaY: Float) {
+        _uiState.update { st ->
+            val maxPan = 900f * st.cameraZoom.coerceAtLeast(1f)
+            st.copy(
+                cameraPanX = (st.cameraPanX + deltaX).coerceIn(-maxPan, maxPan),
+                cameraPanY = (st.cameraPanY + deltaY).coerceIn(-maxPan, maxPan)
+            )
         }
     }
 
@@ -1566,7 +1690,9 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
             st.copy(
                 cameraYawDeg = st.cameraPreset.yawOffsetDeg,
                 cameraPitchDeg = st.cameraPreset.pitchDeg,
-                cameraZoom = 1.0f
+                cameraZoom = 1.0f,
+                cameraPanX = 0f,
+                cameraPanY = 0f
             )
         }
     }
@@ -1578,6 +1704,8 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraYawDeg = preset.yawOffsetDeg,
                 cameraPitchDeg = preset.pitchDeg,
                 cameraZoom = 1.0f,
+                cameraPanX = 0f,
+                cameraPanY = 0f,
                 statusMessage = "Camera: ${preset.label}"
             )
         }
@@ -1614,6 +1742,40 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         isExportingGlb = false,
                         statusMessage = err.message ?: "GLB export failed"
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportObjZipToUri(destUri: Uri) {
+        val st = _uiState.value
+        if (st.voxels.isEmpty()) {
+            _uiState.update { it.copy(statusMessage = "Add voxels before exporting an .OBJ model") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExportingGlb = true) }
+            runCatching {
+                ObjVoxelExporter.exportObjZipToUri(
+                    context = getApplication(),
+                    destUri = destUri,
+                    modelName = st.projectName,
+                    voxels = st.voxels,
+                    voxelMaterials = st.voxelMaterials
+                )
+            }.onSuccess { faceCount ->
+                _uiState.update {
+                    it.copy(
+                        isExportingGlb = false,
+                        statusMessage = "Exported .OBJ + .MTL ZIP ($faceCount culled quads)"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isExportingGlb = false,
+                        statusMessage = err.message ?: "OBJ export failed"
                     )
                 }
             }

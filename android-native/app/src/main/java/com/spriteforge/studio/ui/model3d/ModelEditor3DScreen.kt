@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterNone
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PauseCircle
@@ -94,6 +96,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,9 +108,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
@@ -120,6 +128,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spriteforge.studio.data.local.StudioPreferencesStore
+import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.domain.model.CameraPreset
 import com.spriteforge.studio.domain.model.HueShiftRampGenerator
 import com.spriteforge.studio.domain.model.VoxelBlock
@@ -146,6 +155,7 @@ import com.spriteforge.studio.ui.navigation.StudioTopHeader
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
@@ -175,11 +185,22 @@ fun ModelEditor3DScreen(
     var bottomToolsExpanded by remember { mutableStateOf(false) }
     var spectrumColorBarMode by remember { mutableStateOf(true) }
     var toolSettingsTarget by remember { mutableStateOf<VoxelToolMode?>(null) }
+    var hoveredVoxelPos by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var hoveredFloorCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var hoverIsEraser by remember { mutableStateOf(false) }
+    var hasDetectedStylus by remember { mutableStateOf(false) }
+    var lastStylusActivityMs by remember { mutableLongStateOf(0L) }
 
     val glbExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("model/gltf-binary")
     ) { uri ->
         if (uri != null) vm.exportGlbToUri(uri)
+    }
+
+    val objZipExporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) vm.exportObjZipToUri(uri)
     }
 
     val voxImporter = rememberLauncherForActivityResult(
@@ -288,7 +309,10 @@ fun ModelEditor3DScreen(
                             contentDescription = "Export GLB",
                             enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
                             tint = Color(0xFF38BDF8),
-                            onClick = { glbExporter.launch("voxel_sculpt.glb") }
+                            onClick = {
+                                val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voxel_sculpt" }
+                                glbExporter.launch("${slug}.glb")
+                            }
                         )
                     }
                 )
@@ -314,9 +338,76 @@ fun ModelEditor3DScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (state.depthPreview) Color(0xFF04060B) else Color(0xFF090D16))
                     .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
-                    .pointerInput(state.voxels, state.gridSize, state.activeTool, state.isolatedSliceY) {
+                    .pointerInput(
+                        state.voxels,
+                        state.gridSize,
+                        prefs.stylusHoverCursor,
+                        prefs.stylusButtonAction
+                    ) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val stylusChange = event.changes.firstOrNull {
+                                    it.type == PointerType.Stylus || it.type == PointerType.Eraser
+                                }
+                                if (stylusChange != null) {
+                                    hasDetectedStylus = true
+                                    lastStylusActivityMs = System.currentTimeMillis()
+                                    val barrelPressed = event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed
+                                    hoverIsEraser = stylusChange.type == PointerType.Eraser ||
+                                        (barrelPressed && prefs.stylusButtonAction == StylusButtonAction.ERASE)
+                                    when (event.type) {
+                                        PointerEventType.Enter, PointerEventType.Move -> {
+                                            if (prefs.stylusHoverCursor) {
+                                                val hitVoxel = hitCache.findTopFaceAt(stylusChange.position)
+                                                if (hitVoxel != null) {
+                                                    hoveredVoxelPos = Triple(hitVoxel.block.x, hitVoxel.block.y, hitVoxel.block.z)
+                                                    hoveredFloorCell = null
+                                                } else {
+                                                    hoveredVoxelPos = null
+                                                    hoveredFloorCell = hitCache.findFloorCellAt(stylusChange.position)
+                                                }
+                                            } else {
+                                                hoveredVoxelPos = null
+                                                hoveredFloorCell = null
+                                            }
+                                        }
+                                        PointerEventType.Exit -> {
+                                            hoveredVoxelPos = null
+                                            hoveredFloorCell = null
+                                            hoverIsEraser = false
+                                        }
+                                        else -> Unit
+                                    }
+                                } else if (event.type == PointerEventType.Exit) {
+                                    hoveredVoxelPos = null
+                                    hoveredFloorCell = null
+                                }
+                            }
+                        }
+                    }
+                    .pointerInput(
+                        state.voxels,
+                        state.gridSize,
+                        state.activeTool,
+                        state.isolatedSliceY,
+                        prefs.stylusPalmRejection,
+                        prefs.stylusOnlyDraw,
+                        prefs.stylusButtonAction
+                    ) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            val downIsStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                            val downIsEraser = down.type == PointerType.Eraser
+                            val downBarrel = currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed
+                            if (downIsStylus) {
+                                hasDetectedStylus = true
+                                lastStylusActivityMs = System.currentTimeMillis()
+                            }
+                            val nowMs = System.currentTimeMillis()
+                            val palmRejected = !downIsStylus && prefs.stylusPalmRejection &&
+                                ((hoveredVoxelPos != null || hoveredFloorCell != null) || (nowMs - lastStylusActivityMs) in 0L..450L)
+
                             var movedDist = 0f
                             var multiTouch = false
                             var lastPos = down.position
@@ -324,35 +415,58 @@ fun ModelEditor3DScreen(
                             do {
                                 val event = awaitPointerEvent()
                                 val pressed = event.changes.count { it.pressed }
+                                if (event.changes.any { it.type == PointerType.Stylus || it.type == PointerType.Eraser }) {
+                                    hasDetectedStylus = true
+                                    lastStylusActivityMs = System.currentTimeMillis()
+                                }
                                 if (pressed >= 2) {
                                     multiTouch = true
                                     val zoom = event.calculateZoom()
                                     val pan = event.calculatePan()
                                     if (zoom != 1f) vm.zoomBy(zoom)
-                                    vm.orbitBy(pan.x * 0.3f, -pan.y * 0.3f)
+                                    if (pan != Offset.Zero) vm.panBy(pan.x, pan.y)
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 } else if (pressed == 1) {
                                     val ch = event.changes.first()
+                                    val chIsStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
                                     val delta = ch.position - lastPos
                                     lastPos = ch.position
                                     movedDist += delta.getDistance()
-                                    if (!multiTouch && movedDist > 10f) {
-                                        vm.orbitBy(delta.x * 0.42f, -delta.y * 0.42f)
+                                    if (!multiTouch && movedDist > 10f && (!palmRejected || chIsStylus)) {
+                                        val panWithBarrel = chIsStylus &&
+                                            prefs.stylusButtonAction == StylusButtonAction.PAN &&
+                                            (event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed)
+                                        if (panWithBarrel) {
+                                            vm.panBy(delta.x, delta.y)
+                                        } else {
+                                            vm.orbitBy(delta.x * 0.42f, -delta.y * 0.42f)
+                                        }
                                         ch.consume()
                                     }
                                 }
                             } while (event.changes.any { it.pressed })
 
-                            if (!multiTouch && movedDist <= 12f) {
+                            val tapBlocked = palmRejected || (prefs.stylusOnlyDraw && !downIsStylus)
+                            if (!multiTouch && movedDist <= 12f && !tapBlocked) {
                                 val hitVoxel = hitCache.findTopFaceAt(down.position)
                                 if (hitVoxel != null) {
-                                    vm.onTapVoxelFace(
-                                        block = hitVoxel.block,
-                                        nx = hitVoxel.nx,
-                                        ny = hitVoxel.ny,
-                                        nz = hitVoxel.nz
-                                    )
-                                } else {
+                                    when {
+                                        downIsEraser || (downIsStylus && downBarrel && prefs.stylusButtonAction == StylusButtonAction.ERASE) -> {
+                                            vm.onStylusQuickErase(hitVoxel.block)
+                                        }
+                                        downIsStylus && downBarrel && prefs.stylusButtonAction == StylusButtonAction.EYEDROPPER -> {
+                                            vm.onStylusQuickPick(hitVoxel.block)
+                                        }
+                                        else -> {
+                                            vm.onTapVoxelFace(
+                                                block = hitVoxel.block,
+                                                nx = hitVoxel.nx,
+                                                ny = hitVoxel.ny,
+                                                nz = hitVoxel.nz
+                                            )
+                                        }
+                                    }
+                                } else if (!downIsEraser) {
                                     val floorHit = hitCache.findFloorCellAt(down.position)
                                     if (floorHit != null) {
                                         vm.onTapFloorCell(floorHit.first, floorHit.second)
@@ -370,12 +484,17 @@ fun ModelEditor3DScreen(
                     yawDeg = state.cameraYawDeg,
                     pitchDeg = state.cameraPitchDeg,
                     zoom = state.cameraZoom,
+                    panX = state.cameraPanX,
+                    panY = state.cameraPanY,
                     depthPreview = state.depthPreview,
                     showFloorGrid = state.showFloorGrid,
                     symmetryX = state.symmetryX,
                     symmetryZ = state.symmetryZ,
                     isolatedSliceY = state.isolatedSliceY,
                     pendingBoxAnchor = state.pendingBoxAnchor,
+                    hoveredVoxel = if (prefs.stylusHoverCursor) hoveredVoxelPos else null,
+                    hoveredFloorCell = if (prefs.stylusHoverCursor) hoveredFloorCell else null,
+                    hoverEraser = hoverIsEraser,
                     hitCache = hitCache,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -500,6 +619,30 @@ fun ModelEditor3DScreen(
                             )
                         }
                     }
+                    val isTransformed = state.cameraZoom > 1.05f ||
+                        state.cameraZoom < 0.95f ||
+                        abs(state.cameraPanX) > 4f ||
+                        abs(state.cameraPanY) > 4f
+                    if (isTransformed) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCC0F172A))
+                                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .clickable(onClick = vm::resetCameraView)
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                        ) {
+                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Fit 3D View", tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
+                            Text(
+                                text = " ${String.format(java.util.Locale.US, "%.1f×", state.cameraZoom)}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -515,20 +658,61 @@ fun ModelEditor3DScreen(
                 }
 
                 val slicePrefix = state.isolatedSliceY?.let { "Slice Y=$it · " } ?: ""
+                val hoverHint = hoveredVoxelPos?.let { (hx, hy, hz) ->
+                    "${if (hoverIsEraser) "Pen Erase" else "Pen"} ($hx,$hy,$hz)"
+                } ?: hoveredFloorCell?.let { (fx, fz) -> "Floor ($fx,$fz)" }
                 Text(
-                    text = slicePrefix + when {
+                    text = hoverHint ?: (slicePrefix + when {
                         state.depthPreview -> "Depth Heatmap · Near→Far"
-                        state.activeTool == VoxelToolMode.ORBIT -> "Drag orbit · Pinch zoom · Tap ⚙ for options"
-                        state.activeTool == VoxelToolMode.STAMP -> "Tap stamp ${state.activeStampPreset.label} · Tap ⚙ for shapes"
-                        else -> "Tap (${state.activeTool.label}) · Drag orbit · Tap ⚙ for options"
-                    },
+                        state.activeTool == VoxelToolMode.ORBIT -> "Drag orbit · 2-finger pinch/pan · Tap slider for options"
+                        state.activeTool == VoxelToolMode.STAMP -> "Tap stamp ${state.activeStampPreset.label} · Tap slider for shapes"
+                        else -> "Tap (${state.activeTool.label}) · Drag orbit · 2-finger zoom/pan"
+                    }),
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = Color(0xFF94A3B8),
+                    color = if (hoverHint != null) Color(0xFF38BDF8) else Color(0xFF94A3B8),
                     modifier = Modifier
                         .align(if (prefs.leftHandedLayout) Alignment.BottomEnd else Alignment.BottomStart)
                         .padding(10.dp)
                 )
+
+                if (prefs.stylusOnlyDraw || hasDetectedStylus) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .align(if (prefs.leftHandedLayout) Alignment.BottomStart else Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (prefs.stylusOnlyDraw) Color(0xCC0369A1) else Color(0xCC0F172A))
+                            .border(
+                                1.dp,
+                                if (prefs.stylusOnlyDraw) Color(0xFF38BDF8) else Color(0xFF334155),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                uiScope.launch {
+                                    StudioPreferencesStore.update(context) { cur ->
+                                        cur.copy(stylusOnlyDraw = !cur.stylusOnlyDraw)
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (prefs.stylusOnlyDraw) Icons.Default.Lock else Icons.Default.Edit,
+                            contentDescription = "S Pen Only Mode",
+                            tint = if (prefs.stylusOnlyDraw) Color.White else Color(0xFF38BDF8),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (prefs.stylusOnlyDraw) "Pen Lock" else "S Pen",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                }
             }
 
             // Always-Visible Compact Quick Sculpt Dock:
@@ -1256,6 +1440,12 @@ fun ModelEditor3DScreen(
                                     FilterChip(selected = false, onClick = vm::dropModelToFloor, label = { Text("Floor Snap", fontSize = 11.sp) })
                                     FilterChip(selected = false, onClick = vm::centerModelXZ, label = { Text("Center XZ", fontSize = 11.sp) })
                                     FilterChip(selected = false, onClick = vm::hollowInteriorVoxels, label = { Text("Hollow", fontSize = 11.sp) })
+                                    FilterChip(
+                                        selected = false,
+                                        enabled = state.gridSize <= 24 && state.voxels.isNotEmpty(),
+                                        onClick = vm::subdivideVoxels2x,
+                                        label = { Text("2× Tiny Detail", fontSize = 11.sp) }
+                                    )
                                 }
 
                                 Row(
@@ -1283,21 +1473,36 @@ fun ModelEditor3DScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { glbExporter.launch("voxel_sculpt.glb") },
+                                        onClick = {
+                                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voxel_sculpt" }
+                                            glbExporter.launch("${slug}.glb")
+                                        },
                                         enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Text(" Export .GLB", fontSize = 12.sp)
                                     }
-                                    Button(
-                                        onClick = { vm.sendSculptToBaker { onSwitchMode(StudioRoutes.BAKER_3D) } },
+                                    OutlinedButton(
+                                        onClick = {
+                                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voxel_sculpt" }
+                                            objZipExporter.launch("${slug}_obj.zip")
+                                        },
                                         enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Text(" Bake Sprites", fontSize = 12.sp)
+                                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(" Export .OBJ", fontSize = 12.sp)
                                     }
+                                }
+
+                                Button(
+                                    onClick = { vm.sendSculptToBaker { onSwitchMode(StudioRoutes.BAKER_3D) } },
+                                    enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Text(" Bake 8-Dir Sprites", fontSize = 12.sp)
                                 }
 
                                 Row(
@@ -1313,7 +1518,7 @@ fun ModelEditor3DScreen(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voxel_sculpt" }
                                             voxExporter.launch("${slug}.vox")
                                         },
                                         enabled = state.voxels.isNotEmpty(),
@@ -1761,6 +1966,36 @@ fun ModelEditor3DScreen(
                     ) {
                         Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
                         Text(" Export .VOX", fontSize = 12.sp)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voxel_sculpt" }
+                            showLibrarySheet = false
+                            glbExporter.launch("${slug}.glb")
+                        },
+                        enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text(" Export .GLB", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val slug = state.projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voxel_sculpt" }
+                            showLibrarySheet = false
+                            objZipExporter.launch("${slug}_obj.zip")
+                        },
+                        enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text(" Export .OBJ+.MTL", fontSize = 12.sp)
                     }
                 }
 
@@ -2333,12 +2568,17 @@ private fun VoxelPbrViewportCanvas(
     yawDeg: Float,
     pitchDeg: Float,
     zoom: Float,
+    panX: Float = 0f,
+    panY: Float = 0f,
     depthPreview: Boolean,
     showFloorGrid: Boolean,
     symmetryX: Boolean = false,
     symmetryZ: Boolean = false,
     isolatedSliceY: Int? = null,
     pendingBoxAnchor: Triple<Int, Int, Int>? = null,
+    hoveredVoxel: Triple<Int, Int, Int>? = null,
+    hoveredFloorCell: Pair<Int, Int>? = null,
+    hoverEraser: Boolean = false,
     hitCache: ViewportHitCache,
     modifier: Modifier = Modifier
 ) {
@@ -2379,8 +2619,8 @@ private fun VoxelPbrViewportCanvas(
         val sinP = sin(pitchRad)
 
         val scale = (size.minDimension / max(gridSize.toFloat(), 8f)) * 0.88f * zoom
-        val centerX = size.width / 2f
-        val centerY = size.height * 0.56f
+        val centerX = size.width / 2f + panX
+        val centerY = size.height * 0.56f + panY
         val half = gridSize / 2f
         val baseFloorY = -half * 0.45f
         val activeGridY = baseFloorY + (isolatedSliceY ?: 0).toFloat()
@@ -2648,6 +2888,47 @@ private fun VoxelPbrViewportCanvas(
                     strokeWidth = 3f
                 )
             }
+        }
+
+        val hoverHighlightColor = if (hoverEraser) Color(0xFFF87171) else Color(0xFF38BDF8)
+        hoveredVoxel?.let { target ->
+            val hx = target.first - half
+            val hy = target.second.toFloat() + baseFloorY
+            val hz = target.third - half
+            projectInto(hx, hy, hz, 0)
+            projectInto(hx + 1f, hy, hz, 1)
+            projectInto(hx + 1f, hy + 1f, hz, 2)
+            projectInto(hx, hy + 1f, hz, 3)
+            projectInto(hx, hy, hz + 1f, 4)
+            projectInto(hx + 1f, hy, hz + 1f, 5)
+            projectInto(hx + 1f, hy + 1f, hz + 1f, 6)
+            projectInto(hx, hy + 1f, hz + 1f, 7)
+            val edges = arrayOf(
+                0 to 1, 1 to 2, 2 to 3, 3 to 0,
+                4 to 5, 5 to 6, 6 to 7, 7 to 4,
+                0 to 4, 1 to 5, 2 to 6, 3 to 7
+            )
+            for ((i0, i1) in edges) {
+                drawLine(
+                    color = hoverHighlightColor,
+                    start = Offset(cornerX[i0], cornerY[i0]),
+                    end = Offset(cornerX[i1], cornerY[i1]),
+                    strokeWidth = 2.6f
+                )
+            }
+        } ?: hoveredFloorCell?.let { (gx, gz) ->
+            projectInto(gx - half, activeGridY, gz - half, 0)
+            projectInto(gx + 1f - half, activeGridY, gz - half, 1)
+            projectInto(gx + 1f - half, activeGridY, gz + 1f - half, 2)
+            projectInto(gx - half, activeGridY, gz + 1f - half, 3)
+            reusablePath.reset()
+            reusablePath.moveTo(cornerX[0], cornerY[0])
+            reusablePath.lineTo(cornerX[1], cornerY[1])
+            reusablePath.lineTo(cornerX[2], cornerY[2])
+            reusablePath.lineTo(cornerX[3], cornerY[3])
+            reusablePath.close()
+            drawPath(path = reusablePath, color = hoverHighlightColor.copy(alpha = 0.25f))
+            drawPath(path = reusablePath, color = hoverHighlightColor, style = Stroke(width = 2.5f))
         }
     }
 }

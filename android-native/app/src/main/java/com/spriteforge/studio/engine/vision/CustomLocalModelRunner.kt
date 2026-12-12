@@ -189,10 +189,10 @@ object CustomLocalModelRunner {
                         val rawOut = FloatArray(outBuf.remaining())
                         outBuf.get(rawOut)
 
-                        val (outH, outW) = inferSpatialDims(outShape, inH, inW)
-                        val extracted = collapseToSingleChannel(rawOut, outH, outW)
+                        val layout = inferOutputLayout(outShape, rawOut.size, inH, inW)
+                        val extracted = collapseToSingleChannel(rawOut, layout, isDepthOutput)
                         val normalized = normalizeSpatialValues(extracted, isDepthOutput)
-                        normalized to (outW to outH)
+                        normalized to (layout.width to layout.height)
                     }
                 }
             }
@@ -226,10 +226,16 @@ object CustomLocalModelRunner {
             val elemCount = 3 * inW * inH
             val inputBuffer = if (inType == DataType.UINT8) {
                 ByteBuffer.allocateDirect(elemCount).order(ByteOrder.nativeOrder()).apply {
-                    for (c in pixels) {
-                        put(Color.red(c).toByte())
-                        put(Color.green(c).toByte())
-                        put(Color.blue(c).toByte())
+                    if (isNchw) {
+                        for (c in pixels) put(Color.red(c).toByte())
+                        for (c in pixels) put(Color.green(c).toByte())
+                        for (c in pixels) put(Color.blue(c).toByte())
+                    } else {
+                        for (c in pixels) {
+                            put(Color.red(c).toByte())
+                            put(Color.green(c).toByte())
+                            put(Color.blue(c).toByte())
+                        }
                     }
                     rewind()
                 }
@@ -273,43 +279,115 @@ object CustomLocalModelRunner {
             }
 
             val longShape = outShape.map { it.toLong() }.toLongArray()
-            val (outH, outW) = inferSpatialDims(longShape, inH, inW)
-            val extracted = collapseToSingleChannel(rawOut, outH, outW)
+            val layout = inferOutputLayout(longShape, rawOut.size, inH, inW)
+            val extracted = collapseToSingleChannel(rawOut, layout, isDepthOutput)
             val normalized = normalizeSpatialValues(extracted, isDepthOutput)
-            normalized to (outW to outH)
+            normalized to (layout.width to layout.height)
         }
     }
 
-    private fun inferSpatialDims(shape: LongArray, fallbackH: Int, fallbackW: Int): Pair<Int, Int> {
+    private data class SpatialOutputLayout(
+        val height: Int,
+        val width: Int,
+        val channels: Int,
+        val isNchw: Boolean
+    )
+
+    private fun inferOutputLayout(
+        shape: LongArray,
+        totalElements: Int,
+        fallbackH: Int,
+        fallbackW: Int
+    ): SpatialOutputLayout {
         return when (shape.size) {
             4 -> {
+                val d1 = shape[1].toInt().coerceAtLeast(1)
+                val d2 = shape[2].toInt().coerceAtLeast(1)
+                val d3 = shape[3].toInt().coerceAtLeast(1)
                 // [N, C, H, W] vs [N, H, W, C]
-                if (shape[1] in 1..4 && shape[2] > 4 && shape[3] > 4) {
-                    shape[2].toInt() to shape[3].toInt()
+                if (d1 <= 32 && d2 > 16 && d3 > 16 && d3 > d1) {
+                    SpatialOutputLayout(height = d2, width = d3, channels = d1, isNchw = true)
                 } else {
-                    shape[1].toInt().coerceAtLeast(1) to shape[2].toInt().coerceAtLeast(1)
+                    SpatialOutputLayout(height = d1, width = d2, channels = d3, isNchw = false)
                 }
             }
             3 -> {
-                if (shape[0] == 1L) {
-                    shape[1].toInt().coerceAtLeast(1) to shape[2].toInt().coerceAtLeast(1)
-                } else {
-                    shape[0].toInt().coerceAtLeast(1) to shape[1].toInt().coerceAtLeast(1)
+                val d0 = shape[0].toInt().coerceAtLeast(1)
+                val d1 = shape[1].toInt().coerceAtLeast(1)
+                val d2 = shape[2].toInt().coerceAtLeast(1)
+                when {
+                    d0 == 1 -> SpatialOutputLayout(height = d1, width = d2, channels = 1, isNchw = true)
+                    d0 <= 32 && d1 > 16 && d2 > 16 -> SpatialOutputLayout(height = d1, width = d2, channels = d0, isNchw = true)
+                    else -> SpatialOutputLayout(height = d0, width = d1, channels = d2, isNchw = false)
                 }
             }
-            2 -> shape[0].toInt().coerceAtLeast(1) to shape[1].toInt().coerceAtLeast(1)
-            else -> fallbackH to fallbackW
+            2 -> SpatialOutputLayout(
+                height = shape[0].toInt().coerceAtLeast(1),
+                width = shape[1].toInt().coerceAtLeast(1),
+                channels = 1,
+                isNchw = false
+            )
+            else -> {
+                val spatial = (fallbackH * fallbackW).coerceAtLeast(1)
+                val ch = (totalElements / spatial).coerceAtLeast(1)
+                SpatialOutputLayout(height = fallbackH, width = fallbackW, channels = ch, isNchw = false)
+            }
         }
     }
 
-    private fun collapseToSingleChannel(raw: FloatArray, h: Int, w: Int): FloatArray {
-        val spatial = h * w
-        if (raw.size <= spatial) return raw.copyOf(spatial)
-        val channels = (raw.size / spatial).coerceAtLeast(1)
+    private fun collapseToSingleChannel(
+        raw: FloatArray,
+        layout: SpatialOutputLayout,
+        isDepthOutput: Boolean
+    ): FloatArray {
+        val spatial = (layout.height * layout.width).coerceAtLeast(1)
+        if (raw.size <= spatial || layout.channels <= 1) {
+            return raw.copyOf(spatial)
+        }
+        val channels = layout.channels.coerceAtLeast(1)
         val out = FloatArray(spatial)
-        // Average/pick primary foreground/depth channel safely
+
+        fun readCh(pixelIdx: Int, ch: Int): Float {
+            val rawIdx = if (layout.isNchw) ch * spatial + pixelIdx else pixelIdx * channels + ch
+            return if (rawIdx in raw.indices && raw[rawIdx].isFinite()) raw[rawIdx] else 0f
+        }
+
+        if (isDepthOutput) {
+            for (i in 0 until spatial) {
+                out[i] = readCh(i, 0)
+            }
+            return out
+        }
+
+        if (channels == 2) {
+            // Standard 2-class cutout [background, foreground]: compute softmax foreground prob
+            for (i in 0 until spatial) {
+                val bg = readCh(i, 0)
+                val fg = readCh(i, 1)
+                val maxLogit = max(bg, fg)
+                val eBg = exp((bg - maxLogit).coerceIn(-20f, 0f))
+                val eFg = exp((fg - maxLogit).coerceIn(-20f, 0f))
+                out[i] = (eFg / (eBg + eFg).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+            }
+            return out
+        }
+
+        // Multi-class segmentation [background=0, class1..N]: foreground = 1 - P(background)
         for (i in 0 until spatial) {
-            out[i] = raw[i * channels]
+            var maxLogit = -Float.MAX_VALUE
+            for (c in 0 until channels) {
+                val v = readCh(i, c)
+                if (v > maxLogit) maxLogit = v
+            }
+            var sumExp = 0f
+            var bgExp = 0f
+            for (c in 0 until channels) {
+                val e = exp((readCh(i, c) - maxLogit).coerceIn(-20f, 0f))
+                sumExp += e
+                if (c == 0) bgExp = e
+            }
+            val bgProb = (bgExp / sumExp.coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+            out[i] = (1f - bgProb).coerceIn(0f, 1f)
         }
         return out
     }

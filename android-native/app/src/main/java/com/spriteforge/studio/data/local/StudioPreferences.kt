@@ -44,6 +44,13 @@ enum class CustomServerFormat(val label: String) {
 }
 
 @Serializable
+enum class StylusButtonAction(val label: String) {
+    ERASE("Temp Erase"),
+    EYEDROPPER("Color Pick"),
+    PAN("Pan / Move")
+}
+
+@Serializable
 data class StudioPreferences(
     val defaultCanvasSize: Int = 32,
     val defaultBrushSize: Int = 1,
@@ -53,6 +60,11 @@ data class StudioPreferences(
     val twoFingerUndoEnabled: Boolean = true,
     val showPixelCoordsHud: Boolean = true,
     val leftHandedLayout: Boolean = false,
+    val stylusHoverCursor: Boolean = true,
+    val stylusPalmRejection: Boolean = true,
+    val stylusOnlyDraw: Boolean = false,
+    val stylusPressureSize: Boolean = false,
+    val stylusButtonAction: StylusButtonAction = StylusButtonAction.ERASE,
     val canvasBackground: CanvasBackgroundStyle = CanvasBackgroundStyle.CHECKER_DARK,
     val visionMode: VisionPipelineMode = VisionPipelineMode.STANDARD_OFFLINE,
     val smartCutoutEnabled: Boolean = true,

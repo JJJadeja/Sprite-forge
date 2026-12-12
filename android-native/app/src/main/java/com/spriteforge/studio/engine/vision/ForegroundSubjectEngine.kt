@@ -146,9 +146,7 @@ object ForegroundSubjectEngine {
             suspendCancellableCoroutine { cont ->
                 segmenter.process(input)
                     .addOnSuccessListener { result ->
-                        val fg = result.foregroundBitmap?.let { bmp ->
-                            if (bmp.config == Bitmap.Config.ARGB_8888) bmp.copy(Bitmap.Config.ARGB_8888, true) else bmp
-                        }
+                        val fg = result.foregroundBitmap?.copy(Bitmap.Config.ARGB_8888, true)
                         if (cont.isActive) {
                             cont.resume(fg)
                         }

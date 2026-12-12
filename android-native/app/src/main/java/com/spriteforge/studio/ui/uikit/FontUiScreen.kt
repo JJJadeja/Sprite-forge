@@ -10,8 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,6 +68,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
@@ -76,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.spriteforge.studio.data.local.StudioPreferencesStore
+import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
@@ -93,6 +98,7 @@ fun FontUiScreen(
     vm: FontUiViewModel = viewModel()
 ) {
     val state by vm.uiState.collectAsState()
+    val prefs by StudioPreferencesStore.preferences.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var glyphPickerExpanded by remember { mutableStateOf(false) }
 
@@ -276,19 +282,49 @@ fun FontUiScreen(
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(state.selectedChar, state.fontEraseMode) {
-                                    detectTapGestures { offset ->
+                                .pointerInput(
+                                    state.selectedChar,
+                                    state.fontEraseMode,
+                                    prefs.stylusOnlyDraw,
+                                    prefs.stylusButtonAction
+                                ) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val downIsStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                                        if (prefs.stylusOnlyDraw && !downIsStylus) {
+                                            do {
+                                                val ev = awaitPointerEvent()
+                                                ev.changes.forEach { it.consume() }
+                                            } while (ev.changes.any { it.pressed })
+                                            return@awaitEachGesture
+                                        }
+
+                                        vm.snapshotSelectedGlyphForUndo()
                                         val cell = size.width / 8f
-                                        vm.setGlyphPixel(floor(offset.x / cell).toInt(), floor(offset.y / cell).toInt(), pushUndo = true)
-                                    }
-                                }
-                                .pointerInput(state.selectedChar, state.fontEraseMode) {
-                                    detectDragGestures(
-                                        onDragStart = { vm.snapshotSelectedGlyphForUndo() }
-                                    ) { change, _ ->
-                                        change.consume()
-                                        val cell = size.width / 8f
-                                        vm.setGlyphPixel(floor(change.position.x / cell).toInt(), floor(change.position.y / cell).toInt(), pushUndo = false)
+                                        val downForceErase = down.type == PointerType.Eraser ||
+                                            (downIsStylus && prefs.stylusButtonAction == StylusButtonAction.ERASE &&
+                                                (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed))
+                                        vm.setGlyphPixel(
+                                            x = floor(down.position.x / cell).toInt(),
+                                            y = floor(down.position.y / cell).toInt(),
+                                            on = if (downForceErase) false else !state.fontEraseMode,
+                                            pushUndo = false
+                                        )
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val ch = event.changes.firstOrNull { it.pressed } ?: continue
+                                            val chIsStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
+                                            val forceErase = ch.type == PointerType.Eraser ||
+                                                (chIsStylus && prefs.stylusButtonAction == StylusButtonAction.ERASE &&
+                                                    (event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed))
+                                            vm.setGlyphPixel(
+                                                x = floor(ch.position.x / cell).toInt(),
+                                                y = floor(ch.position.y / cell).toInt(),
+                                                on = if (forceErase) false else !state.fontEraseMode,
+                                                pushUndo = false
+                                            )
+                                            ch.consume()
+                                        } while (event.changes.any { it.pressed })
                                     }
                                 }
                         ) {
@@ -604,17 +640,48 @@ fun FontUiScreen(
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(state.panelSize, state.panelActiveColor, state.panelEraseMode, state.panelMirror4Way) {
-                                    detectTapGestures { offset ->
+                                .pointerInput(
+                                    state.panelSize,
+                                    state.panelActiveColor,
+                                    state.panelEraseMode,
+                                    state.panelMirror4Way,
+                                    prefs.stylusOnlyDraw,
+                                    prefs.stylusButtonAction
+                                ) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val downIsStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                                        if (prefs.stylusOnlyDraw && !downIsStylus) {
+                                            do {
+                                                val ev = awaitPointerEvent()
+                                                ev.changes.forEach { it.consume() }
+                                            } while (ev.changes.any { it.pressed })
+                                            return@awaitEachGesture
+                                        }
+
                                         val cell = size.width / state.panelSize.toFloat()
-                                        vm.paintPanelPixel(floor(offset.x / cell).toInt(), floor(offset.y / cell).toInt())
-                                    }
-                                }
-                                .pointerInput(state.panelSize, state.panelActiveColor, state.panelEraseMode, state.panelMirror4Way) {
-                                    detectDragGestures { change, _ ->
-                                        change.consume()
-                                        val cell = size.width / state.panelSize.toFloat()
-                                        vm.paintPanelPixel(floor(change.position.x / cell).toInt(), floor(change.position.y / cell).toInt())
+                                        val downForceErase = down.type == PointerType.Eraser ||
+                                            (downIsStylus && prefs.stylusButtonAction == StylusButtonAction.ERASE &&
+                                                (currentEvent.buttons.isSecondaryPressed || currentEvent.buttons.isTertiaryPressed))
+                                        vm.paintPanelPixel(
+                                            x = floor(down.position.x / cell).toInt(),
+                                            y = floor(down.position.y / cell).toInt(),
+                                            forceErase = downForceErase
+                                        )
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val ch = event.changes.firstOrNull { it.pressed } ?: continue
+                                            val chIsStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
+                                            val forceErase = ch.type == PointerType.Eraser ||
+                                                (chIsStylus && prefs.stylusButtonAction == StylusButtonAction.ERASE &&
+                                                    (event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed))
+                                            vm.paintPanelPixel(
+                                                x = floor(ch.position.x / cell).toInt(),
+                                                y = floor(ch.position.y / cell).toInt(),
+                                                forceErase = forceErase
+                                            )
+                                            ch.consume()
+                                        } while (event.changes.any { it.pressed })
                                     }
                                 }
                         ) {

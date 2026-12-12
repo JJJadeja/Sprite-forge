@@ -17,6 +17,7 @@ import com.spriteforge.studio.data.local.SavedProjectSummary
 import com.spriteforge.studio.data.local.StudioBridge
 import com.spriteforge.studio.data.local.StudioPreferences
 import com.spriteforge.studio.data.local.StudioPreferencesStore
+import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.domain.history.CommandHistory
 import com.spriteforge.studio.domain.history.PixelDelta
 import com.spriteforge.studio.domain.history.PixelStrokeCommand
@@ -88,6 +89,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class BuiltInPixelStamp(val label: String, val size: Int, val pattern: String) {
     PLUS_3X3("Plus 3×3", 3, ".#.,###,.#."),
@@ -201,6 +203,8 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
     private var selectDragMode = SelectDragMode.MARQUEE
     private val activeStrokeDeltas = LinkedHashMap<Int, PixelDelta>()
     private val rawStrokePath = ArrayList<Pair<Int, Int>>()
+    private var activeStrokeOverrideTool: CanvasTool? = null
+    private var activeStrokeBrushOverride: Int? = null
     private var playbackJob: Job? = null
     private var autoSaveJob: Job? = null
     private var lastOpen2DRevision = 0L
@@ -2466,12 +2470,71 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun onStrokeStart(px: Int, py: Int) {
+    private fun resolveStylusBrushSize(
+        baseBrush: Int,
+        isStylus: Boolean,
+        pressure: Float,
+        prefs: StudioPreferences
+    ): Int {
+        if (!isStylus || !prefs.stylusPressureSize || pressure <= 0.001f) return baseBrush
+        return when {
+            pressure < 0.35f -> 1
+            pressure < 0.72f -> baseBrush
+            else -> (baseBrush + 1).coerceAtMost(6)
+        }
+    }
+
+    private fun buildStrokeHudLabel(
+        st: Editor2DUiState,
+        px: Int,
+        py: Int,
+        effectiveTool: CanvasTool,
+        effectiveBrush: Int,
+        isStylus: Boolean,
+        pressure: Float
+    ): String {
+        val wx = wrapCoord(px, st.project.width, st.tileModeEnabled)
+        val wy = wrapCoord(py, st.project.height, st.tileModeEnabled)
+        val coords = "X:$wx Y:$wy"
+        return when {
+            isStylus && st.preferences.stylusPressureSize && pressure > 0.001f -> {
+                val pct = (pressure.coerceIn(0.01f, 1f) * 100f).roundToInt()
+                val prefix = if (effectiveTool == CanvasTool.ERASER && st.activeTool != CanvasTool.ERASER) "Erase · " else ""
+                "${prefix}P:$pct% · ${effectiveBrush}px · $coords"
+            }
+            effectiveTool == CanvasTool.ERASER && st.activeTool != CanvasTool.ERASER -> "Pen Erase · $coords"
+            else -> coords
+        }
+    }
+
+    fun onStrokeStart(
+        px: Int,
+        py: Int,
+        isStylus: Boolean = false,
+        isEraserNib: Boolean = false,
+        isBarrelPressed: Boolean = false,
+        pressure: Float = 1f
+    ) {
         val st = _uiState.value
         val frame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
         val layer = frame.layers.getOrNull(st.activeLayerIndex) ?: return
 
-        when (st.activeTool) {
+        val overrideTool: CanvasTool? = when {
+            isEraserNib -> CanvasTool.ERASER
+            isStylus && isBarrelPressed && st.preferences.stylusButtonAction == StylusButtonAction.ERASE -> CanvasTool.ERASER
+            isStylus && isBarrelPressed && st.preferences.stylusButtonAction == StylusButtonAction.EYEDROPPER -> CanvasTool.EYEDROPPER
+            else -> null
+        }
+        activeStrokeOverrideTool = overrideTool
+        val effectiveTool = overrideTool ?: st.activeTool
+        val effectiveBrush = if (effectiveTool in listOf(CanvasTool.PENCIL, CanvasTool.ERASER, CanvasTool.DITHER, CanvasTool.SHADE)) {
+            resolveStylusBrushSize(st.brushSize, isStylus, pressure, st.preferences)
+        } else {
+            st.brushSize
+        }
+        activeStrokeBrushOverride = effectiveBrush
+
+        when (effectiveTool) {
             CanvasTool.SELECT -> {
                 strokeStartX = px
                 strokeStartY = py
@@ -2526,11 +2589,13 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                 val wy = ((py % h) + h) % h
                 val sampled = PixelRasterizer.sampleCompositeColor(frame.layers, wx, wy, w)
                 if (sampled != null) {
+                    val keepActiveTool = overrideTool == CanvasTool.EYEDROPPER
+                    val hex = String.format("#%06X", sampled and 0xFFFFFF)
                     _uiState.update {
                         it.copy(
                             activeColor = sampled,
-                            activeTool = CanvasTool.PENCIL,
-                            cursorHudLabel = null
+                            activeTool = if (keepActiveTool) it.activeTool else CanvasTool.PENCIL,
+                            cursorHudLabel = if (keepActiveTool) "Pick $hex" else null
                         )
                     }
                 }
@@ -2592,17 +2657,45 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                 strokeStartY = py
                 _uiState.update {
                     it.copy(
-                        cursorHudLabel = "X:${wrapCoord(px, st.project.width, st.tileModeEnabled)} Y:${wrapCoord(py, st.project.height, st.tileModeEnabled)}"
+                        cursorHudLabel = buildStrokeHudLabel(st, px, py, effectiveTool, effectiveBrush, isStylus, pressure)
                     )
                 }
-                paintSegment(px, py, px, py)
+                paintSegment(px, py, px, py, effectiveTool, effectiveBrush)
             }
         }
     }
 
-    fun onStrokeMove(px: Int, py: Int) {
+    fun onStrokeMove(
+        px: Int,
+        py: Int,
+        isStylus: Boolean = false,
+        isEraserNib: Boolean = false,
+        isBarrelPressed: Boolean = false,
+        pressure: Float = 1f
+    ) {
         val st = _uiState.value
-        when (st.activeTool) {
+        val effectiveTool = activeStrokeOverrideTool ?: st.activeTool
+        val effectiveBrush = if (effectiveTool in listOf(CanvasTool.PENCIL, CanvasTool.ERASER, CanvasTool.DITHER, CanvasTool.SHADE)) {
+            val nextBrush = resolveStylusBrushSize(st.brushSize, isStylus, pressure, st.preferences)
+            activeStrokeBrushOverride = nextBrush
+            nextBrush
+        } else {
+            activeStrokeBrushOverride ?: st.brushSize
+        }
+
+        when (effectiveTool) {
+            CanvasTool.EYEDROPPER -> {
+                val frame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+                val w = st.project.width.coerceAtLeast(1)
+                val h = st.project.height.coerceAtLeast(1)
+                val wx = ((px % w) + w) % w
+                val wy = ((py % h) + h) % h
+                val sampled = PixelRasterizer.sampleCompositeColor(frame.layers, wx, wy, w)
+                if (sampled != null) {
+                    val hex = String.format("#%06X", sampled and 0xFFFFFF)
+                    _uiState.update { it.copy(activeColor = sampled, cursorHudLabel = "Pick $hex") }
+                }
+            }
             CanvasTool.SELECT -> {
                 when (selectDragMode) {
                     SelectDragMode.MARQUEE -> {
@@ -2667,13 +2760,13 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             CanvasTool.PENCIL, CanvasTool.DITHER, CanvasTool.SHADE, CanvasTool.ERASER -> {
                 _uiState.update {
                     it.copy(
-                        cursorHudLabel = "X:${wrapCoord(px, st.project.width, st.tileModeEnabled)} Y:${wrapCoord(py, st.project.height, st.tileModeEnabled)}"
+                        cursorHudLabel = buildStrokeHudLabel(st, px, py, effectiveTool, effectiveBrush, isStylus, pressure)
                     )
                 }
-                paintSegment(strokeStartX, strokeStartY, px, py)
+                paintSegment(strokeStartX, strokeStartY, px, py, effectiveTool, effectiveBrush)
                 if (st.pixelPerfectEnabled &&
-                    (st.activeTool == CanvasTool.PENCIL || st.activeTool == CanvasTool.ERASER) &&
-                    st.brushSize == 1 &&
+                    (effectiveTool == CanvasTool.PENCIL || effectiveTool == CanvasTool.ERASER) &&
+                    effectiveBrush == 1 &&
                     st.symmetry == SymmetryAxis.NONE &&
                     !st.tileModeEnabled
                 ) {
@@ -2734,14 +2827,22 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStrokeEnd() {
         val st = _uiState.value
+        val effectiveTool = activeStrokeOverrideTool ?: st.activeTool
+        activeStrokeOverrideTool = null
+        activeStrokeBrushOverride = null
 
-        if (st.activeTool == CanvasTool.SELECT) {
+        if (effectiveTool == CanvasTool.EYEDROPPER) {
+            _uiState.update { it.copy(cursorHudLabel = null) }
+            return
+        }
+
+        if (effectiveTool == CanvasTool.SELECT) {
             floatingStartRect = st.selectionRect
             _uiState.update { it.copy(cursorHudLabel = null) }
             return
         }
 
-        if (st.activeTool == CanvasTool.LINE || st.activeTool == CanvasTool.RECT || st.activeTool == CanvasTool.CIRCLE) {
+        if (effectiveTool == CanvasTool.LINE || effectiveTool == CanvasTool.RECT || effectiveTool == CanvasTool.CIRCLE) {
             val layer = st.project.frames
                 .getOrNull(st.activeFrameIndex)?.layers
                 ?.getOrNull(st.activeLayerIndex)
@@ -2767,7 +2868,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val snapshot = moveOriginSnapshot
-        if (st.activeTool == CanvasTool.MOVE && snapshot != null) {
+        if (effectiveTool == CanvasTool.MOVE && snapshot != null) {
             moveOriginSnapshot = null
             val layer = st.project.frames
                 .getOrNull(st.activeFrameIndex)?.layers
@@ -2828,7 +2929,14 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         else -> emptyList()
     }
 
-    private fun paintSegment(x0: Int, y0: Int, x1: Int, y1: Int) {
+    private fun paintSegment(
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        tool: CanvasTool = _uiState.value.activeTool,
+        brushSize: Int = _uiState.value.brushSize
+    ) {
         val st = _uiState.value
         val layer = st.project.frames
             .getOrNull(st.activeFrameIndex)?.layers
@@ -2842,18 +2950,18 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             width = st.project.width,
             height = st.project.height,
             symmetry = st.symmetry,
-            brushSize = st.brushSize,
+            brushSize = brushSize,
             wrapCoordinates = st.tileModeEnabled,
-            checkerOnly = (st.activeTool == CanvasTool.DITHER)
+            checkerOnly = (tool == CanvasTool.DITHER)
         )
         var changed = false
         for (idx in indices) {
             val current = layer.pixels[idx]
             if (layer.alphaLocked) {
                 if (((current ushr 24) and 0xFF) < 16) continue
-                if (st.activeTool == CanvasTool.ERASER) continue
+                if (tool == CanvasTool.ERASER) continue
             }
-            val targetColor = when (st.activeTool) {
+            val targetColor = when (tool) {
                 CanvasTool.ERASER -> 0
                 CanvasTool.SHADE -> {
                     if (idx in activeStrokeDeltas) continue
@@ -3678,11 +3786,12 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         val right = rect.x + rect.width - 1
         val top = rect.y
         val bottom = rect.y + rect.height - 1
+        val tol = if (rect.width >= 6 && rect.height >= 6) 1 else 0
         return when {
-            abs(px - left) <= 1 && abs(py - top) <= 1 -> SelectDragMode.RESIZE_NW
-            abs(px - right) <= 1 && abs(py - top) <= 1 -> SelectDragMode.RESIZE_NE
-            abs(px - left) <= 1 && abs(py - bottom) <= 1 -> SelectDragMode.RESIZE_SW
-            abs(px - right) <= 1 && abs(py - bottom) <= 1 -> SelectDragMode.RESIZE_SE
+            abs(px - left) <= tol && abs(py - top) <= tol -> SelectDragMode.RESIZE_NW
+            abs(px - right) <= tol && abs(py - top) <= tol -> SelectDragMode.RESIZE_NE
+            abs(px - left) <= tol && abs(py - bottom) <= tol -> SelectDragMode.RESIZE_SW
+            abs(px - right) <= tol && abs(py - bottom) <= tol -> SelectDragMode.RESIZE_SE
             else -> null
         }
     }

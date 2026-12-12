@@ -476,14 +476,15 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun interactWithCell(x: Int, y: Int, isDrag: Boolean = false) {
+    fun interactWithCell(x: Int, y: Int, isDrag: Boolean = false, forceErase: Boolean = false) {
         val st = _uiState.value
         val n = st.gridSize
         if (x !in 0 until n || y !in 0 until n) return
         val idx = y * n + x
+        val effectiveMode = if (forceErase) TileToolMode.ERASE else st.toolMode
 
         if (st.activeLayer == TileLayerKind.COLLISION) {
-            interactCollisionLayer(idx, x, y, n, isDrag)
+            interactCollisionLayer(idx, x, y, n, isDrag, effectiveMode)
             return
         }
 
@@ -504,7 +505,7 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        when (st.toolMode) {
+        when (effectiveMode) {
             TileToolMode.PAINT -> {
                 val brushId = st.selectedTileId ?: return
                 val placement = TilePlacement(
@@ -585,10 +586,10 @@ class TilemapViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun interactCollisionLayer(idx: Int, x: Int, y: Int, n: Int, isDrag: Boolean) {
+    private fun interactCollisionLayer(idx: Int, x: Int, y: Int, n: Int, isDrag: Boolean, effectiveMode: TileToolMode) {
         val st = _uiState.value
         val curList = st.collisionCells
-        when (st.toolMode) {
+        when (effectiveMode) {
             TileToolMode.PAINT -> {
                 if (curList[idx]) return
                 val mutable = curList.toMutableList()
