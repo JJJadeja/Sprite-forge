@@ -28,7 +28,7 @@ data class PhotoToPixelConfig(
     val targetWidth: Int = 64,
     val targetHeight: Int = 64,
     val bgTolerance: Float = 0.22f,
-    val ditherStrength: Float = 0.06f,
+    val ditherStrength: Float = 0.0f,
     val lockToActivePalette: Boolean = false,
     val addChromaticOutline: Boolean = true
 )
@@ -57,6 +57,9 @@ object PhotoToPixelEngine {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            error("Camera or image capture was empty — please try again")
         }
         val maxDim = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
         var sampleSize = 1
@@ -122,7 +125,7 @@ object PhotoToPixelEngine {
         val tw = config.targetWidth.coerceIn(8, 128)
         val th = config.targetHeight.coerceIn(8, 128)
 
-        // Work on a bounded <= 256px intermediate bitmap for fast <40ms CPU execution on Android 7+
+        // Work on a bounded <= 224px intermediate bitmap for fast CPU execution on Android 7+
         val maxWork = 224
         val scaleDown = min(1f, maxWork.toFloat() / max(source.width, source.height).coerceAtLeast(1))
         val workW = (source.width * scaleDown).roundToInt().coerceIn(tw, maxWork)
@@ -139,11 +142,13 @@ object PhotoToPixelEngine {
                     workPixels, workW, workH, config.bgTolerance.coerceIn(0.05f, 0.50f)
                 )
                 val opaqueCount = stripped.count { Color.alpha(it) >= 32 }
-                if (opaqueCount < max(12, (workW * workH) / 60)) {
+                val base = if (opaqueCount < max(12, (workW * workH) / 60)) {
                     edgePreservingSmooth3x3(workPixels, workW, workH)
                 } else {
                     stripped
                 }
+                // Second edge-preserving smoothing pass removes sensor noise while keeping eyes/edges crisp
+                edgePreservingSmooth3x3(base, workW, workH)
             }
             PhotoPixelMode.RAW_POSTERIZE -> edgePreservingSmooth3x3(workPixels, workW, workH)
         }
@@ -169,18 +174,18 @@ object PhotoToPixelEngine {
         val resolvedPalette = if (config.lockToActivePalette && activePalette.isNotEmpty()) {
             activePalette
         } else {
-            val targetColorCount = if (min(tw, th) >= 64) 24 else 20
+            val targetColorCount = when {
+                min(tw, th) >= 64 -> 32
+                min(tw, th) >= 48 -> 24
+                else -> 20
+            }
             MedianCutQuantizer.extractPalette(workingBmp, targetColorCount).ifEmpty { activePalette }
         }
 
         val useOutline = config.addChromaticOutline &&
             config.mode == PhotoPixelMode.PHOTO_SPRITE &&
             min(tw, th) >= 32
-        val outlineMode = when {
-            !useOutline -> OutlineShaderMode.OFF
-            min(tw, th) < 40 -> OutlineShaderMode.CHROMATIC_DARK
-            else -> OutlineShaderMode.CHROMATIC_DARK
-        }
+        val outlineMode = if (useOutline) OutlineShaderMode.CHROMATIC_DARK else OutlineShaderMode.OFF
 
         val finalBmp = if (config.mode == PhotoPixelMode.SKETCH_LINEART) {
             workingBmp
@@ -214,8 +219,8 @@ object PhotoToPixelEngine {
     }
 
     /**
-     * Gentle unsharp clarity + shadow lift + vibrant midtone boost so camera photos
-     * quantize into crisp, true-color pixel art instead of washed-out mud.
+     * Subtle unsharp clarity + balanced midtone contrast so camera portraits & props
+     * quantize into clean pixel art without blotchy skin patches.
      */
     private fun enhanceClarityAndColor(pixels: IntArray, w: Int, h: Int): IntArray {
         val out = IntArray(w * h)
@@ -231,7 +236,6 @@ object PhotoToPixelEngine {
                 val cg = Color.green(c)
                 val cb = Color.blue(c)
 
-                // Local 3x3 average for subtle pixel-art edge crispness (unsharp mask)
                 var sr = 0
                 var sg = 0
                 var sb = 0
@@ -253,19 +257,18 @@ object PhotoToPixelEngine {
                 val mg = if (cnt > 0) sg / cnt else cg
                 val mb = if (cnt > 0) sb / cnt else cb
 
-                val sharpR = (cr + ((cr - mr) * 0.45f)).roundToInt().coerceIn(0, 255)
-                val sharpG = (cg + ((cg - mg) * 0.45f)).roundToInt().coerceIn(0, 255)
-                val sharpB = (cb + ((cb - mb) * 0.45f)).roundToInt().coerceIn(0, 255)
+                val sharpR = (cr + ((cr - mr) * 0.22f)).roundToInt().coerceIn(0, 255)
+                val sharpG = (cg + ((cg - mg) * 0.22f)).roundToInt().coerceIn(0, 255)
+                val sharpB = (cb + ((cb - mb) * 0.22f)).roundToInt().coerceIn(0, 255)
 
                 Color.colorToHSV(Color.rgb(sharpR, sharpG, sharpB), hsv)
-                // Slight saturation & contrast pop so skin, clothing, and highlights stay distinct
-                hsv[1] = (hsv[1] * 1.14f).coerceIn(0f, 1f)
+                hsv[1] = (hsv[1] * 1.07f).coerceIn(0f, 1f)
                 val v = hsv[2]
-                hsv[2] = (0.04f + v * 0.96f).let {
-                    if (it < 0.5f) it * 0.96f else (it + (it - 0.5f) * 0.12f)
+                hsv[2] = (0.03f + v * 0.97f).let {
+                    if (it < 0.5f) it * 0.98f else (it + (it - 0.5f) * 0.08f)
                 }.coerceIn(0f, 1f)
 
-                out[idx] = Color.HSVToColor(a, hsv)
+                out[idx] = Color.HSVToColor(255, hsv)
             }
         }
         return out
@@ -545,7 +548,7 @@ object PhotoToPixelEngine {
                         }
                     }
                 }
-                if (opaqueCount > 0 && opaqueCount * 3 >= totalCount) {
+                if (opaqueCount > 0 && opaqueCount * 2 >= totalCount) {
                     out[(offY + dy) * tw + (offX + dx)] = Color.argb(
                         255,
                         (rSum / opaqueCount).toInt(),

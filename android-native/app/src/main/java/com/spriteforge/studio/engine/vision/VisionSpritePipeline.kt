@@ -302,7 +302,13 @@ object VisionSpritePipeline {
     ): Vision2DSpriteOutcome {
         val cutout = ForegroundSubjectEngine.isolateForeground(oriented, prefs.smartCutoutEnabled)
         val res = withContext(Dispatchers.Default) {
-            PhotoToPixelEngine.convertBitmapToPixelArt(cutout.bitmap, activePalette, config)
+            val primary = PhotoToPixelEngine.convertBitmapToPixelArt(cutout.bitmap, activePalette, config)
+            val solidCount = primary.pixels.count { android.graphics.Color.alpha(it) >= 128 }
+            if (solidCount < kotlin.math.max(8, (primary.width * primary.height) / 50)) {
+                PhotoToPixelEngine.convertBitmapToPixelArt(oriented, activePalette, config)
+            } else {
+                primary
+            }
         }
         cutout.bitmap.recycle()
         return Vision2DSpriteOutcome(res, cutout.note)

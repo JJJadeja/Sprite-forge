@@ -114,20 +114,28 @@ fun VisionSwitchConfigPanel(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Processing Engine Switch",
+                text = "Processing Engine",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFE2E8F0)
+                color = Color(0xFFE2E8F0),
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = capability.tierBadge,
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-                color = Color(0xFF38BDF8)
+                color = Color(0xFF38BDF8),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF131D31))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
 
@@ -151,7 +159,7 @@ fun VisionSwitchConfigPanel(
                     leadingIcon = {
                         Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
                     },
-                    label = { Text(mode.label, fontSize = 10.sp) }
+                    label = { Text(mode.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
                 )
             }
         }

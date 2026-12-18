@@ -75,7 +75,7 @@ object PixelArtProcessor {
                 }
 
                 val bias = if (matrix != null && ditherStrength > 0.01f) {
-                    (matrix[y and dimMask][x and dimMask] / matrixCells - 0.5f) * 68f * ditherStrength
+                    (matrix[y and dimMask][x and dimMask] / matrixCells - 0.5f) * 44f * ditherStrength
                 } else {
                     0f
                 }

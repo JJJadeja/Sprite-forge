@@ -15,7 +15,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -28,7 +27,7 @@ data class ForegroundCutoutResult(
 )
 
 /**
- * Standard Offline foreground subject isolation + fallback background separation
+ * Standard Offline foreground subject isolation + interior-hole repair & fallback background separation
  * compatible with Android 7.0+ (minSdk 24) and zero bundled weights.
  */
 object ForegroundSubjectEngine {
@@ -38,6 +37,9 @@ object ForegroundSubjectEngine {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            error("Camera or image capture was empty — please try again")
         }
         val maxDim = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
         var sampleSize = 1
@@ -96,8 +98,11 @@ object ForegroundSubjectEngine {
         preferSmartSegmenter: Boolean = true
     ): ForegroundCutoutResult {
         if (bitmapAlreadyHasAlphaCutout(source)) {
+            val cleaned = withContext(Dispatchers.Default) {
+                hardenExistingAlphaCutout(source)
+            }
             return ForegroundCutoutResult(
-                bitmap = source.copy(Bitmap.Config.ARGB_8888, false),
+                bitmap = cleaned,
                 usedNeuralSegmenter = false,
                 note = "Existing alpha cutout preserved"
             )
@@ -110,13 +115,21 @@ object ForegroundSubjectEngine {
                 }
             }.getOrNull()
             if (neuralBmp != null && hasUsefulForegroundCoverage(neuralBmp)) {
-                return ForegroundCutoutResult(
-                    bitmap = neuralBmp,
-                    usedNeuralSegmenter = true,
-                    note = "Standard Offline (Smart Cutout)"
-                )
+                val repaired = withContext(Dispatchers.Default) {
+                    repairCutoutMaskAndHoles(cutout = neuralBmp, source = source)
+                }
+                neuralBmp.recycle()
+                if (hasUsefulForegroundCoverage(repaired)) {
+                    return ForegroundCutoutResult(
+                        bitmap = repaired,
+                        usedNeuralSegmenter = true,
+                        note = "Standard Offline (Smart Cutout)"
+                    )
+                }
+                repaired.recycle()
+            } else {
+                neuralBmp?.recycle()
             }
-            neuralBmp?.recycle()
         }
 
         val fallback = withContext(Dispatchers.Default) {
@@ -165,6 +178,161 @@ object ForegroundSubjectEngine {
         }
     }
 
+    /**
+     * Repairs soft/perforated cutouts (such as forehead or shirt highlight dropouts from segmenters):
+     * 1) Closes 1px pinholes
+     * 2) Flood-fills background strictly from outer image borders so ANY enclosed interior hole
+     *    inside the subject is restored from original `source` pixels
+     * 3) Filters tiny detached background confetti islands
+     * 4) Outputs crisp solid alpha = 255 for surviving subject pixels (no semi-transparent interior Swiss-cheese)
+     */
+    fun repairCutoutMaskAndHoles(cutout: Bitmap, source: Bitmap): Bitmap {
+        val w = source.width.coerceAtLeast(1)
+        val h = source.height.coerceAtLeast(1)
+        val alignedCutout = if (cutout.width == w && cutout.height == h) {
+            cutout
+        } else {
+            Bitmap.createScaledBitmap(cutout, w, h, true)
+        }
+
+        val cutPixels = IntArray(w * h)
+        val srcPixels = IntArray(w * h)
+        alignedCutout.getPixels(cutPixels, 0, w, 0, 0, w, h)
+        source.getPixels(srcPixels, 0, w, 0, 0, w, h)
+        if (alignedCutout !== cutout) {
+            alignedCutout.recycle()
+        }
+
+        val fgMask = BooleanArray(w * h)
+        for (i in cutPixels.indices) {
+            if (Color.alpha(cutPixels[i]) >= 68) {
+                fgMask[i] = true
+            }
+        }
+
+        // Step 1: Close tiny 1px pinholes before running border flood-fill
+        val closed = fgMask.copyOf()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val i = row + x
+                if (fgMask[i]) continue
+                var n = 0
+                if (fgMask[i - 1]) n++
+                if (fgMask[i + 1]) n++
+                if (fgMask[i - w]) n++
+                if (fgMask[i + w]) n++
+                if (n >= 3) closed[i] = true
+            }
+        }
+
+        // Step 2: Flood-fill outer background starting strictly from image edges
+        val outerBg = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var head = 0
+        var tail = 0
+
+        fun enqueueBg(x: Int, y: Int) {
+            val idx = y * w + x
+            if (!outerBg[idx] && !closed[idx]) {
+                outerBg[idx] = true
+                queue[tail++] = idx
+            }
+        }
+
+        for (x in 0 until w) {
+            enqueueBg(x, 0)
+            enqueueBg(x, h - 1)
+        }
+        for (y in 0 until h) {
+            enqueueBg(0, y)
+            enqueueBg(w - 1, y)
+        }
+
+        while (head < tail) {
+            val cur = queue[head++]
+            val cx = cur % w
+            val cy = cur / w
+            if (cx > 0) enqueueBg(cx - 1, cy)
+            if (cx < w - 1) enqueueBg(cx + 1, cy)
+            if (cy > 0) enqueueBg(cx, cy - 1)
+            if (cy < h - 1) enqueueBg(cx, cy + 1)
+        }
+
+        // Any pixel NOT reached by outer background flood-fill is solid foreground (recovers interior holes!)
+        val solidFg = BooleanArray(w * h) { idx -> !outerBg[idx] }
+
+        // Step 3: Filter tiny detached confetti components while keeping main subject & props
+        val compId = IntArray(w * h)
+        val compSizes = ArrayList<Int>(16)
+        compSizes.add(0) // 1-based index
+        var nextComp = 1
+        var largestCompSize = 0
+        for (startIdx in solidFg.indices) {
+            if (!solidFg[startIdx] || compId[startIdx] != 0) continue
+            val cid = nextComp++
+            var cHead = 0
+            var cTail = 0
+            compId[startIdx] = cid
+            queue[cTail++] = startIdx
+            while (cHead < cTail) {
+                val cur = queue[cHead++]
+                val cx = cur % w
+                val cy = cur / w
+                if (cx > 0) {
+                    val ni = cur - 1
+                    if (solidFg[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+                if (cx < w - 1) {
+                    val ni = cur + 1
+                    if (solidFg[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+                if (cy > 0) {
+                    val ni = cur - w
+                    if (solidFg[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+                if (cy < h - 1) {
+                    val ni = cur + w
+                    if (solidFg[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+            }
+            compSizes.add(cTail)
+            if (cTail > largestCompSize) largestCompSize = cTail
+        }
+
+        val minKeepSize = max(12, largestCompSize / 35)
+        val out = IntArray(w * h)
+        for (i in out.indices) {
+            val cid = compId[i]
+            if (cid > 0 && compSizes[cid] >= minKeepSize) {
+                val c = srcPixels[i]
+                // Recover crisp opaque source pixel colors (no darkened premultiplied edge fringe or holes)
+                out[i] = 0xFF000000.toInt() or (c and 0x00FFFFFF)
+            }
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(out, 0, w, 0, 0, w, h)
+        }
+    }
+
+    private fun hardenExistingAlphaCutout(source: Bitmap): Bitmap {
+        val w = source.width.coerceAtLeast(1)
+        val h = source.height.coerceAtLeast(1)
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            pixels[i] = if (Color.alpha(c) >= 64) {
+                0xFF000000.toInt() or (c and 0x00FFFFFF)
+            } else {
+                0
+            }
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, w, 0, 0, w, h)
+        }
+    }
+
     private fun bitmapAlreadyHasAlphaCutout(bmp: Bitmap): Boolean {
         val w = bmp.width
         val h = bmp.height
@@ -208,7 +376,7 @@ object ForegroundSubjectEngine {
         }
         if (total == 0) return false
         val ratio = opaque.toFloat() / total.toFloat()
-        return ratio in 0.03f..0.94f
+        return ratio in 0.03f..0.95f
     }
 
     fun applyMaskToBitmap(source: Bitmap, mask: FloatArray, maskW: Int, maskH: Int, threshold: Float = 0.42f): Bitmap {
@@ -226,18 +394,20 @@ object ForegroundSubjectEngine {
                     pixels[idx] = 0
                 } else {
                     val c = pixels[idx]
-                    val a = ((m.coerceIn(0f, 1f) * 255f).roundToInt()).coerceIn(180, 255)
-                    pixels[idx] = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+                    pixels[idx] = 0xFF000000.toInt() or (c and 0x00FFFFFF)
                 }
             }
         }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+        val rawMasked = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
             setPixels(pixels, 0, w, 0, 0, w, h)
         }
+        val repaired = repairCutoutMaskAndHoles(rawMasked, source)
+        rawMasked.recycle()
+        return repaired
     }
 
     /**
-     * Pure-Kotlin multi-corner clustering + center-biased foreground retention
+     * Pure-Kotlin multi-corner clustering + border flood-fill foreground retention
      * fallback when ML Kit dynamic model isn't cached or on non-GMS devices.
      */
     private fun stripBackdropAdaptive(source: Bitmap): Bitmap {
@@ -253,7 +423,6 @@ object ForegroundSubjectEngine {
         val pixels = IntArray(w * h)
         workBmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        // Collect 4 corner + border reference samples so gradients on 2 sides still strip cleanly
         val cornerSamples = ArrayList<Int>(w * 2 + h * 2)
         for (x in 0 until w step 2) {
             cornerSamples.add(pixels[x])
@@ -264,7 +433,6 @@ object ForegroundSubjectEngine {
             cornerSamples.add(pixels[y * w + (w - 1)])
         }
 
-        // Quantize border colors into top 3 dominant backdrop anchors
         val bins = HashMap<Int, MutableList<Int>>()
         for (c in cornerSamples) {
             val key = ((Color.red(c) ushr 5) shl 6) or ((Color.green(c) ushr 5) shl 3) or (Color.blue(c) ushr 5)
@@ -297,7 +465,7 @@ object ForegroundSubjectEngine {
             return false
         }
 
-        val tolSq = 68f * 68f
+        val tolSq = 62f * 62f
         val visited = BooleanArray(w * h)
         val queue = IntArray(w * h)
         var head = 0
@@ -330,10 +498,11 @@ object ForegroundSubjectEngine {
             if (cy < h - 1) enqueue(cx, cy + 1)
         }
 
-        val out = pixels.copyOf()
-        if (tail < (w * h * 0.94f).toInt()) {
-            for (i in 0 until tail) {
-                out[queue[i]] = 0
+        val out = IntArray(w * h)
+        val keepAll = tail >= (w * h * 0.90f).toInt()
+        for (i in out.indices) {
+            if (keepAll || !visited[i]) {
+                out[i] = 0xFF000000.toInt() or (pixels[i] and 0x00FFFFFF)
             }
         }
         workBmp.recycle()

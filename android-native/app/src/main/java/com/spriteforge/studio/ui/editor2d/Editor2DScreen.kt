@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Redo
@@ -98,8 +99,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -126,6 +125,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +152,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.CameraAlt
 import com.spriteforge.studio.data.local.CanvasBackgroundStyle
 import com.spriteforge.studio.data.local.StylusButtonAction
 import com.spriteforge.studio.domain.model.BayerPattern
@@ -315,12 +316,13 @@ fun Editor2DScreen(
         }
     }
 
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
     val takeCameraSnapLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val capturedUri = pendingCameraUri
-        pendingCameraUri = null
+        val uriStr = pendingCameraUriStr
+        pendingCameraUriStr = null
+        val capturedUri = uriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }
         if (success && capturedUri != null) {
             vm.convertPhotoUriToPixelLayer(
                 uri = capturedUri,
@@ -328,6 +330,10 @@ fun Editor2DScreen(
                 replaceLayer = photoReplaceLayer,
                 targetSize = photoTargetSize
             )
+        } else if (!success) {
+            uiScope.launch { snackbarHostState.showSnackbar("Camera capture cancelled") }
+        } else {
+            uiScope.launch { snackbarHostState.showSnackbar("Camera image unavailable — please try again") }
         }
     }
 
@@ -386,252 +392,11 @@ fun Editor2DScreen(
                             contentDescription = "Layers",
                             onClick = { showLayersSheet = true }
                         )
-                        Box {
-                            StudioHeaderAction(
-                                icon = Icons.Default.MoreVert,
-                                contentDescription = "Studio Menu",
-                                onClick = { showOverflowMenu = true }
-                            )
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
-                            ) {
-                                MenuSectionHeader("Create & AI")
-                                DropdownMenuItem(
-                                    text = { Text("Prompt → Sprite Forge") },
-                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF38BDF8)) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showPromptForge2DDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Photo / Camera to Pixel") },
-                                    leadingIcon = { Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = Color(0xFF34D399)) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showPhotoPixelDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Import & Slice PNG Sheet") },
-                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        importSpriteSheetLauncher.launch(arrayOf("image/*"))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Projects & New Canvas") },
-                                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.refreshSavedProjects()
-                                        showProjectsSheet = true
-                                    }
-                                )
-                                HorizontalDivider()
-                                MenuSectionHeader("3D & Playtest")
-                                DropdownMenuItem(
-                                    text = { Text("Extrude Frame to 3D (Depth Sculptor)") },
-                                    leadingIcon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showDepthSculptDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Test Sprite in HD-2D Level") },
-                                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        if (vm.sendSpriteToTestStage()) {
-                                            onSwitchMode(StudioRoutes.TILEMAP)
-                                        }
-                                    }
-                                )
-                                HorizontalDivider()
-                                MenuSectionHeader("Canvas & Guides")
-                                DropdownMenuItem(
-                                    text = { Text(if (state.showGrid) "Hide Pixel Grid" else "Show Pixel Grid") },
-                                    leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.toggleGrid()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (state.tileModeEnabled) "Tile Wrap 3×3 (On)" else "Tile Wrap 3×3"
-                                        )
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.toggleTileMode()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Live 3×3 Tile Preview") },
-                                    leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showTilePreviewDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (state.showCenterGuides) "Hide Center Crosshair" else "Show Center Crosshair"
-                                        )
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.toggleCenterGuides()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (state.referenceBitmap != null) "Reference Trace Overlay (Active)"
-                                            else "Reference Trace Overlay"
-                                        )
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.Wallpaper, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showReferenceSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Resize & Trim Canvas") },
-                                    leadingIcon = { Icon(Icons.Default.Crop, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showResizeSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Pivot, Sockets & Hitboxes") },
-                                    leadingIcon = { Icon(Icons.Default.CropSquare, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showRigBoundsSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Reset Canvas Zoom") },
-                                    leadingIcon = { Icon(Icons.Default.CenterFocusStrong, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.requestResetZoom()
-                                    }
-                                )
-                                HorizontalDivider()
-                                MenuSectionHeader("FX & Palette")
-                                DropdownMenuItem(
-                                    text = { Text("Shading & Cleanup FX") },
-                                    leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showCleanupFxSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Motion & VFX Generator") },
-                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showProceduralGenSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Color Replace & Palette Sort") },
-                                    leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showPaletteToolsSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("1px Pixel Outline") },
-                                    leadingIcon = { Icon(Icons.Default.BorderOuter, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.applyPixelOutline(useActiveColor = false)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Snap Layer to Palette") },
-                                    leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.remapLayerToPalette()
-                                    }
-                                )
-                                HorizontalDivider()
-                                MenuSectionHeader("Import & Export")
-                                DropdownMenuItem(
-                                    text = { Text("Export Preview & Timing") },
-                                    leadingIcon = { Icon(Icons.Default.ViewModule, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showSheetInspector = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Import .sforge / ZIP") },
-                                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        importProjectLauncher.launch(arrayOf("*/*"))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export ZIP (${state.exportFormat.label})") },
-                                    leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        exportZipLauncher.launch("${state.project.name}.zip")
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export Animated GIF") },
-                                    leadingIcon = { Icon(Icons.Default.Gif, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        exportGifLauncher.launch("${state.project.name}.gif")
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export Sprite Strip PNG") },
-                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        exportStripLauncher.launch("${state.project.name}_strip.png")
-                                    }
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Studio Preferences") },
-                                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showPreferencesSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Touch Gestures Guide") },
-                                    leadingIcon = { Icon(Icons.Default.HelpOutline, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showGesturesDialog = true
-                                    }
-                                )
-                            }
-                        }
+                        StudioHeaderAction(
+                            icon = Icons.Default.MoreVert,
+                            contentDescription = "Studio Menu",
+                            onClick = { showOverflowMenu = true }
+                        )
                     }
                 )
                 StudioModeBar(
@@ -2623,8 +2388,10 @@ fun Editor2DScreen(
                     ) {
                         Icon(Icons.Default.Gif, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text(
-                            text = if (activePreviewTag != null) " GIF (${activePreviewTag.name})" else " Clip GIF",
-                            fontSize = 11.sp
+                            text = if (activePreviewTag != null) " GIF" else " Clip GIF",
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     OutlinedButton(
@@ -2637,7 +2404,7 @@ fun Editor2DScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Test Level", fontSize = 11.sp)
+                        Text(" Test Level", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = {
@@ -2647,7 +2414,7 @@ fun Editor2DScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" ${state.exportFormat.label}", fontSize = 11.sp)
+                        Text(" ${state.exportFormat.label}", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -3107,14 +2874,19 @@ fun Editor2DScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pivot, Sockets & Hitboxes (F${state.activeFrameIndex + 1})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        text = "Pivot, Sockets & Hitboxes (F${state.activeFrameIndex + 1})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
                     FilterChip(
                         selected = state.showBoundsOverlay,
                         onClick = vm::toggleBoundsOverlay,
-                        label = { Text(if (state.showBoundsOverlay) "Overlay On" else "Hidden", fontSize = 11.sp) }
+                        label = { Text(if (state.showBoundsOverlay) "Overlay On" else "Hidden", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                 }
 
@@ -3490,14 +3262,26 @@ fun Editor2DScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Procedural Motion & VFX Lab", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        text = "Procedural Motion & VFX Lab",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
                     FilterChip(
                         selected = appendGenerated,
                         onClick = { appendGenerated = !appendGenerated },
-                        label = { Text(if (appendGenerated) "Append Clip" else "Replace All", fontSize = 11.sp) }
+                        label = {
+                            Text(
+                                text = if (appendGenerated) "Append Clip" else "Replace All",
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                 }
 
@@ -4409,52 +4193,380 @@ fun Editor2DScreen(
                         fontSize = 10.sp,
                         color = Color(0xFF94A3B8)
                     )
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { showPhotoPixelDialog = false }) { Text("Cancel") }
-                    OutlinedButton(
-                        onClick = {
-                            showPhotoPixelDialog = false
-                            photoToPixelLauncher.launch("image/*")
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Gallery")
+                        OutlinedButton(
+                            onClick = {
+                                showPhotoPixelDialog = false
+                                photoToPixelLauncher.launch("image/*")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(" Gallery", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = {
+                                showPhotoPixelDialog = false
+                                runCatching {
+                                    val snapDir = File(context.cacheDir, "camera_snap").apply { mkdirs() }
+                                    snapDir.listFiles()?.forEach { oldFile ->
+                                        if (System.currentTimeMillis() - oldFile.lastModified() > 600_000L) {
+                                            oldFile.delete()
+                                        }
+                                    }
+                                    val snapFile = File(snapDir, "snap_${System.currentTimeMillis()}.jpg")
+                                    val contentUri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        snapFile
+                                    )
+                                    pendingCameraUriStr = contentUri.toString()
+                                    takeCameraSnapLauncher.launch(contentUri)
+                                }.onFailure { err ->
+                                    pendingCameraUriStr = null
+                                    uiScope.launch {
+                                        snackbarHostState.showSnackbar(err.message ?: "No camera app available")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(" Snap Camera", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        showPhotoPixelDialog = false
-                        runCatching {
-                            val snapDir = File(context.cacheDir, "camera_snap").apply { mkdirs() }
-                            snapDir.listFiles()?.forEach { oldFile ->
-                                if (System.currentTimeMillis() - oldFile.lastModified() > 600_000L) {
-                                    oldFile.delete()
-                                }
-                            }
-                            val snapFile = File(snapDir, "snap_${System.currentTimeMillis()}.jpg")
-                            val contentUri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                snapFile
-                            )
-                            pendingCameraUri = contentUri
-                            takeCameraSnapLauncher.launch(contentUri)
-                        }.onFailure { err ->
-                            pendingCameraUri = null
-                            uiScope.launch {
-                                snackbarHostState.showSnackbar(err.message ?: "No camera app available")
-                            }
-                        }
-                    }
-                ) {
-                    Text("Snap Camera")
-                }
+                TextButton(onClick = { showPhotoPixelDialog = false }) { Text("Close") }
             }
         )
+    }
+
+    if (showOverflowMenu) {
+        val menuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showOverflowMenu = false },
+            sheetState = menuSheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("2D Studio Menu", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                    TextButton(onClick = { showOverflowMenu = false }) { Text("Close") }
+                }
+
+                // 4 Quick Access Actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StudioQuickTile(
+                        icon = Icons.Default.CreateNewFolder,
+                        label = "Projects",
+                        tint = Color(0xFF38BDF8),
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.refreshSavedProjects()
+                            showProjectsSheet = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioQuickTile(
+                        icon = Icons.Default.AutoAwesome,
+                        label = "Prompt Forge",
+                        tint = Color(0xFFA78BFA),
+                        onClick = {
+                            showOverflowMenu = false
+                            showPromptForge2DDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioQuickTile(
+                        icon = Icons.Default.AddAPhoto,
+                        label = "Photo / Cam",
+                        tint = Color(0xFF34D399),
+                        onClick = {
+                            showOverflowMenu = false
+                            showPhotoPixelDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioQuickTile(
+                        icon = Icons.Default.PlayArrow,
+                        label = "Playtest",
+                        tint = Color(0xFFFBBF24),
+                        onClick = {
+                            showOverflowMenu = false
+                            if (vm.sendSpriteToTestStage()) {
+                                onSwitchMode(StudioRoutes.TILEMAP)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                MenuSectionHeader("Create & 3D Bridge")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                ) {
+                    StudioMenuRow(
+                        icon = Icons.Default.ViewModule,
+                        title = "Import & Slice PNG Sheet",
+                        onClick = {
+                            showOverflowMenu = false
+                            importSpriteSheetLauncher.launch(arrayOf("image/*"))
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.ViewInAr,
+                        title = "Extrude Frame to 3D (Depth Sculptor)",
+                        onClick = {
+                            showOverflowMenu = false
+                            showDepthSculptDialog = true
+                        }
+                    )
+                }
+
+                MenuSectionHeader("Canvas & Guides")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                ) {
+                    StudioMenuRow(
+                        icon = Icons.Default.GridOn,
+                        title = "Pixel Grid",
+                        badge = if (state.showGrid) "ON" else "OFF",
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.toggleGrid()
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.GridView,
+                        title = "Tile Wrap 3×3",
+                        badge = if (state.tileModeEnabled) "ON" else "OFF",
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.toggleTileMode()
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.GridView,
+                        title = "Live 3×3 Tile Preview",
+                        onClick = {
+                            showOverflowMenu = false
+                            showTilePreviewDialog = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.CenterFocusStrong,
+                        title = "Center Crosshair",
+                        badge = if (state.showCenterGuides) "ON" else "OFF",
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.toggleCenterGuides()
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.Wallpaper,
+                        title = "Reference Trace Overlay",
+                        badge = if (state.referenceBitmap != null) "ACTIVE" else null,
+                        onClick = {
+                            showOverflowMenu = false
+                            showReferenceSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.Crop,
+                        title = "Resize & Trim Canvas",
+                        onClick = {
+                            showOverflowMenu = false
+                            showResizeSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.CropSquare,
+                        title = "Pivot, Sockets & Hitboxes",
+                        onClick = {
+                            showOverflowMenu = false
+                            showRigBoundsSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.CenterFocusStrong,
+                        title = "Reset Canvas Zoom",
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.requestResetZoom()
+                        }
+                    )
+                }
+
+                MenuSectionHeader("FX & Palette")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                ) {
+                    StudioMenuRow(
+                        icon = Icons.Default.AutoFixHigh,
+                        title = "Shading & Cleanup FX",
+                        onClick = {
+                            showOverflowMenu = false
+                            showCleanupFxSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.AutoAwesome,
+                        title = "Motion & VFX Generator",
+                        onClick = {
+                            showOverflowMenu = false
+                            showProceduralGenSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.SwapHoriz,
+                        title = "Color Replace & Palette Sort",
+                        onClick = {
+                            showOverflowMenu = false
+                            showPaletteToolsSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.BorderOuter,
+                        title = "1px Pixel Outline",
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.applyPixelOutline(useActiveColor = false)
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.Palette,
+                        title = "Snap Layer to Palette",
+                        onClick = {
+                            showOverflowMenu = false
+                            vm.remapLayerToPalette()
+                        }
+                    )
+                }
+
+                MenuSectionHeader("Import & Export")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                ) {
+                    StudioMenuRow(
+                        icon = Icons.Default.ViewModule,
+                        title = "Export Preview & Timing",
+                        onClick = {
+                            showOverflowMenu = false
+                            showSheetInspector = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.FolderOpen,
+                        title = "Import .sforge / ZIP",
+                        onClick = {
+                            showOverflowMenu = false
+                            importProjectLauncher.launch(arrayOf("*/*"))
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.Archive,
+                        title = "Export ZIP (${state.exportFormat.label})",
+                        onClick = {
+                            showOverflowMenu = false
+                            exportZipLauncher.launch("${state.project.name}.zip")
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.Gif,
+                        title = "Export Animated GIF",
+                        onClick = {
+                            showOverflowMenu = false
+                            exportGifLauncher.launch("${state.project.name}.gif")
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.Image,
+                        title = "Export Sprite Strip PNG",
+                        onClick = {
+                            showOverflowMenu = false
+                            exportStripLauncher.launch("${state.project.name}_strip.png")
+                        }
+                    )
+                }
+
+                MenuSectionHeader("Preferences & Help")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                ) {
+                    StudioMenuRow(
+                        icon = Icons.Default.Tune,
+                        title = "Studio Preferences (S Pen & Canvas)",
+                        onClick = {
+                            showOverflowMenu = false
+                            showPreferencesSheet = true
+                        }
+                    )
+                    HorizontalDivider(color = Color(0xFF1E293B))
+                    StudioMenuRow(
+                        icon = Icons.Default.HelpOutline,
+                        title = "Touch & S Pen Gestures Guide",
+                        onClick = {
+                            showOverflowMenu = false
+                            showGesturesDialog = true
+                        }
+                    )
+                }
+            }
+        }
     }
 
     if (showPromptForge2DDialog) {
@@ -4758,6 +4870,77 @@ private fun MenuSectionHeader(title: String) {
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.8.sp,
         color = Color(0xFF38BDF8),
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
     )
+}
+
+@Composable
+private fun StudioQuickTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun StudioMenuRow(
+    icon: ImageVector,
+    title: String,
+    badge: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color(0xFF38BDF8),
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            color = Color(0xFFE2E8F0),
+            modifier = Modifier.weight(1f)
+        )
+        if (badge != null) {
+            Text(
+                text = badge,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = if (badge == "OFF") Color(0xFF64748B) else Color(0xFF34D399),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
 }

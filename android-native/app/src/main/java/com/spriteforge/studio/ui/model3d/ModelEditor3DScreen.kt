@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
@@ -100,6 +101,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -223,14 +225,19 @@ fun ModelEditor3DScreen(
         }
     }
 
-    var pending3DCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pending3DCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
     val takeCamera3DSnapLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val capturedUri = pending3DCameraUri
-        pending3DCameraUri = null
+        val uriStr = pending3DCameraUriStr
+        pending3DCameraUriStr = null
+        val capturedUri = uriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }
         if (success && capturedUri != null) {
             vm.sculptPhotoUriTo3D(capturedUri, photo3DConfig, autoWalkRig = photo3DAutoWalkRig)
+        } else if (!success) {
+            uiScope.launch { snackbarHostState.showSnackbar("Camera capture cancelled") }
+        } else {
+            uiScope.launch { snackbarHostState.showSnackbar("Camera image unavailable — please try again") }
         }
     }
 
@@ -2433,50 +2440,55 @@ fun ModelEditor3DScreen(
                             label = { Text("Auto Walk Rig", fontSize = 10.sp) }
                         )
                     }
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { showPhoto3DDialog = false }) { Text("Cancel") }
-                    OutlinedButton(
-                        onClick = {
-                            showPhoto3DDialog = false
-                            photoTo3DGalleryLauncher.launch("image/*")
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Gallery")
+                        OutlinedButton(
+                            onClick = {
+                                showPhoto3DDialog = false
+                                photoTo3DGalleryLauncher.launch("image/*")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(" Gallery", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = {
+                                showPhoto3DDialog = false
+                                runCatching {
+                                    val snapDir = File(context.cacheDir, "camera_snap").apply { mkdirs() }
+                                    snapDir.listFiles()?.forEach { oldFile ->
+                                        if (System.currentTimeMillis() - oldFile.lastModified() > 600_000L) {
+                                            oldFile.delete()
+                                        }
+                                    }
+                                    val snapFile = File(snapDir, "snap3d_${System.currentTimeMillis()}.jpg")
+                                    val contentUri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        snapFile
+                                    )
+                                    pending3DCameraUriStr = contentUri.toString()
+                                    takeCamera3DSnapLauncher.launch(contentUri)
+                                }.onFailure { err ->
+                                    pending3DCameraUriStr = null
+                                    uiScope.launch {
+                                        snackbarHostState.showSnackbar(err.message ?: "No camera app available")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(" Snap Camera", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        showPhoto3DDialog = false
-                        runCatching {
-                            val snapDir = File(context.cacheDir, "camera_snap").apply { mkdirs() }
-                            snapDir.listFiles()?.forEach { oldFile ->
-                                if (System.currentTimeMillis() - oldFile.lastModified() > 600_000L) {
-                                    oldFile.delete()
-                                }
-                            }
-                            val snapFile = File(snapDir, "snap3d_${System.currentTimeMillis()}.jpg")
-                            val contentUri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                snapFile
-                            )
-                            pending3DCameraUri = contentUri
-                            takeCamera3DSnapLauncher.launch(contentUri)
-                        }.onFailure { err ->
-                            pending3DCameraUri = null
-                            uiScope.launch {
-                                snackbarHostState.showSnackbar(err.message ?: "No camera app available")
-                            }
-                        }
-                    }
-                ) {
-                    Text("Snap Camera")
-                }
+                TextButton(onClick = { showPhoto3DDialog = false }) { Text("Close") }
             }
         )
     }

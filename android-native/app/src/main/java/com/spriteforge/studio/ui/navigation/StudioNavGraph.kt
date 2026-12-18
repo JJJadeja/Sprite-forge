@@ -95,7 +95,7 @@ fun StudioNavGraph() {
             onDismissRequest = { showExitConfirmDialog = false },
             title = {
                 Text(
-                    text = "Exit ShilpyPix Studio?",
+                    text = "Exit Workspace?",
                     fontWeight = FontWeight.Bold
                 )
             },

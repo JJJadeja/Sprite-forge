@@ -204,11 +204,31 @@ function buildSessionCookieHeader(sessionId: string, secure: boolean, maxAgeSeco
 
 function requireCsrfHeader(req: Request, res: Response, next: NextFunction): void {
   const requestedWith = String(req.headers['x-requested-with'] || '');
-  if (requestedWith !== 'SpriteForge') {
-    res.status(403).json({ error: 'Missing required X-Requested-With header.' });
+  const customHeader = String(req.headers['x-shilpypix-request'] || '');
+  const authHeader = String(req.headers.authorization || '');
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+
+  if (customHeader === '1' || requestedWith === 'SpriteForge') {
+    next();
     return;
   }
-  next();
+
+  // Fallback for proxies/mobile browsers (e.g. Opera Mini) that strip or rewrite X-Requested-With
+  if (authHeader.startsWith('Bearer ') && getSessionFromRequest(req)) {
+    next();
+    return;
+  }
+
+  if (contentType.includes('application/json')) {
+    const origin = String(req.headers.origin || '');
+    const appOrigin = resolveAppOrigin(req);
+    if (!origin || origin === appOrigin || origin.endsWith('.run.app')) {
+      next();
+      return;
+    }
+  }
+
+  res.status(403).json({ error: 'Missing required CSRF verification header. Refresh and try again.' });
 }
 
 function safeHtmlJson(payload: unknown): string {

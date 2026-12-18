@@ -99,6 +99,7 @@ export const GitHubPushModal: React.FC<GitHubPushModalProps> = ({
     (sid: string | null): Record<string, string> => {
       const headers: Record<string, string> = {
         'X-Requested-With': 'SpriteForge',
+        'X-ShilpyPix-Request': '1',
       };
       if (sid) {
         headers.Authorization = `Bearer ${sid}`;

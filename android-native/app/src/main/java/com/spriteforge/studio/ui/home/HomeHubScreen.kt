@@ -114,8 +114,8 @@ fun HomeHubScreen(
         topBar = {
             Column {
                 StudioTopHeader(
-                    title = "ShilpyPix Studio",
-                    subtitle = "${state.projects2D.size} sprites · ${state.models3D.size} voxel models · Offline",
+                    title = "Workspace",
+                    subtitle = "${state.projects2D.size} sprites · ${state.models3D.size} voxel models",
                     actions = {
                         StudioHeaderAction(
                             icon = Icons.Default.Refresh,

@@ -3,4 +3,7 @@
     <cache-path
         name="camera_snap"
         path="camera_snap/" />
+    <external-cache-path
+        name="ext_camera_snap"
+        path="camera_snap/" />
 </paths>
