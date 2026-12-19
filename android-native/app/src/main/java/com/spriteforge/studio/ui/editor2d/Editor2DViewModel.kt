@@ -360,6 +360,51 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun clearActiveFrame() {
+        commitFloatingSelection()
+        val st = _uiState.value
+        val frame = st.project.frames.getOrNull(st.activeFrameIndex) ?: return
+        val layer = frame.layers.getOrNull(st.activeLayerIndex) ?: return
+        val rect = PixelSelectionRect(0, 0, st.project.width, st.project.height)
+        val deltas = PixelRasterizer.clearRegion(layer.pixels, st.project.width, rect)
+        if (deltas.isNotEmpty()) {
+            history.push(PixelStrokeCommand(st.activeFrameIndex, st.activeLayerIndex, deltas))
+            refreshBitmaps()
+            scheduleAutoSave()
+            _uiState.update { it.copy(selectionRect = null, statusBanner = "Cleared layer (Undo available)") }
+        } else {
+            _uiState.update { it.copy(statusBanner = "Layer is already empty") }
+        }
+    }
+
+    fun clearAllWork() {
+        playbackJob?.cancel()
+        val st = _uiState.value
+        val fresh = ProjectStorage.createBlankProject(
+            name = st.project.name,
+            width = st.project.width,
+            height = st.project.height
+        ).copy(
+            id = st.project.id,
+            palette = st.project.palette,
+            tags = st.project.tags
+        )
+        history.clear()
+        _uiState.update {
+            it.copy(
+                project = fresh,
+                activeFrameIndex = 0,
+                activeLayerIndex = 0,
+                selectionRect = null,
+                isPlaying = false,
+                resetZoomToken = it.resetZoomToken + 1,
+                statusBanner = "Cleared all work"
+            )
+        }
+        refreshBitmaps()
+        scheduleAutoSave()
+    }
+
     fun pasteClipboard() {
         commitFloatingSelection()
         val clip = clipboard ?: return

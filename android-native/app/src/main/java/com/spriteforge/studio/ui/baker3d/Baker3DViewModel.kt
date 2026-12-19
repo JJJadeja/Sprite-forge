@@ -178,8 +178,42 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
                 poseUris = emptyList(),
                 modelDisplayName = displayName,
                 isCustomExternalGlb = true,
+                config = it.config.copy(
+                    paletteLocked = false,
+                    ditherStrength = 0f,
+                    enableAmbientOcclusion = false,
+                    renderSize = when {
+                        it.config.pixelSize >= 96 -> 512
+                        it.config.pixelSize >= 64 -> 384
+                        else -> 256
+                    }
+                ),
                 hasPendingRebake = false,
-                message = "Loaded $displayName"
+                message = "Loaded $displayName (True Color)"
+            )
+        }
+    }
+
+    fun clearBakerWork() {
+        val st = _uiState.value
+        if (st.isBaking) return
+        _uiState.update {
+            it.copy(
+                modelUri = null,
+                poseUris = emptyList(),
+                poseDurationsMs = emptyList(),
+                modelDisplayName = null,
+                isCustomExternalGlb = false,
+                bakedSheet = null,
+                skinPreviewSheet = null,
+                activeSkinPreset = null,
+                bakedNormalSheet = null,
+                bakedEmissiveSheet = null,
+                atlasMetadata = null,
+                frameDelaysMs = emptyMap(),
+                selectedInspectorCell = null,
+                hasPendingRebake = false,
+                message = "Cleared baker workspace"
             )
         }
     }
@@ -248,9 +282,14 @@ class Baker3DViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setPixelSize(size: Int) {
+        val superRes = when {
+            size >= 96 -> 512
+            size >= 64 -> 384
+            else -> 256
+        }
         _uiState.update {
             it.copy(
-                config = it.config.copy(pixelSize = size),
+                config = it.config.copy(pixelSize = size, renderSize = superRes),
                 hasPendingRebake = it.bakedSheet != null
             )
         }

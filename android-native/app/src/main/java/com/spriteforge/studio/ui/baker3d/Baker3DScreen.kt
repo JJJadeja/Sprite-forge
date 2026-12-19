@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gif
 import androidx.compose.material.icons.filled.Pause
@@ -224,6 +225,13 @@ fun Baker3DScreen(
                             contentDescription = "Export Animated GIF",
                             enabled = state.bakedSheet != null,
                             onClick = { gifExporter.launch("baked_turnaround.gif") }
+                        )
+                        StudioHeaderAction(
+                            icon = Icons.Default.DeleteSweep,
+                            contentDescription = "Clear Baker Work",
+                            enabled = !state.isBaking && (state.modelUri != null || state.bakedSheet != null),
+                            tint = Color(0xFFF87171),
+                            onClick = vm::clearBakerWork
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.Archive,
@@ -759,13 +767,23 @@ fun Baker3DScreen(
                                             label = { Text("${dirs}-Dir", fontSize = 11.sp) }
                                         )
                                     }
-                                    listOf(32, 48, 64).forEach { px ->
+                                    listOf(32, 48, 64, 96, 128).forEach { px ->
                                         FilterChip(
                                             selected = state.config.pixelSize == px,
                                             onClick = { vm.setPixelSize(px) },
                                             label = { Text("${px}px", fontSize = 11.sp) }
                                         )
                                     }
+                                    FilterChip(
+                                        selected = !state.config.paletteLocked,
+                                        onClick = vm::togglePaletteLocked,
+                                        label = {
+                                            Text(
+                                                if (!state.config.paletteLocked) "True Color" else "Palette Lock",
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    )
                                     FilterChip(
                                         selected = state.config.addOutline,
                                         onClick = vm::toggleOutline,

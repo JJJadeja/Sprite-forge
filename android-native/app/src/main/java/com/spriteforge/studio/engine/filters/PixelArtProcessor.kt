@@ -45,7 +45,8 @@ object PixelArtProcessor {
         enableAmbientOcclusion: Boolean = false,
         enableFloorShadow: Boolean = false
     ): Bitmap {
-        val small = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, false)
+        val isDownscale = source.width > targetWidth || source.height > targetHeight
+        val small = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, isDownscale)
         val pixels = IntArray(targetWidth * targetHeight)
         small.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
         if (small !== source) {
@@ -86,8 +87,8 @@ object PixelArtProcessor {
                 pixels[idx] = if (paletteLocked && palette.isNotEmpty()) {
                     nearestPaletteColor(r, g, b, palette)
                 } else {
-                    // Posterized clean 5-bit pixel finish when palette lock is off
-                    Color.rgb((r and 0xF8), (g and 0xF8), (b and 0xF8))
+                    // Keep full 24-bit True Color shading when palette lock is off
+                    Color.rgb(r, g, b)
                 }
             }
         }

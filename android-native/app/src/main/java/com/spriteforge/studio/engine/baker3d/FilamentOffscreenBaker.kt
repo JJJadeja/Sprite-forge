@@ -171,11 +171,9 @@ class FilamentOffscreenBaker(private val context: Context) {
                 scene.addEntities(asset.entities)
                 scene.skybox = null
 
-                // Ambient diffuse SH IBL ensures metallic/dark PBR external models remain well-lit
-                val indirectLight = IndirectLight.Builder()
-                    .irradiance(1, floatArrayOf(0.82f, 0.85f, 0.90f))
-                    .intensity(38_000f)
-                    .build(engine)
+                // Procedural studio reflection cubemap + diffuse SH IBL keeps metallic GLBs (gold, armor) gleaming
+                val studioCubemap = FilamentStudioLighting.createStudioReflectionCubemap(engine)
+                val indirectLight = FilamentStudioLighting.createStudioIndirectLight(engine, studioCubemap)
                 scene.indirectLight = indirectLight
 
                 val keyAzimuthRad = Math.toRadians(config.keyLightAngleDeg.toDouble())
@@ -187,7 +185,7 @@ class FilamentOffscreenBaker(private val context: Context) {
                 val keyLight = EntityManager.get().create()
                 LightManager.Builder(LightManager.Type.DIRECTIONAL)
                     .color(1f, 0.98f, 0.95f)
-                    .intensity(105_000f)
+                    .intensity(88_000f)
                     .direction(keyDirX, keyDirY, keyDirZ)
                     .castShadows(false)
                     .build(engine, keyLight)
@@ -195,8 +193,8 @@ class FilamentOffscreenBaker(private val context: Context) {
 
                 val fillLight = EntityManager.get().create()
                 LightManager.Builder(LightManager.Type.DIRECTIONAL)
-                    .color(0.78f, 0.86f, 1.0f)
-                    .intensity(45_000f)
+                    .color(0.84f, 0.90f, 1.0f)
+                    .intensity(46_000f)
                     .direction(-keyDirX * 0.55f, -0.35f, -keyDirZ * 0.55f)
                     .castShadows(false)
                     .build(engine, fillLight)
@@ -381,6 +379,9 @@ class FilamentOffscreenBaker(private val context: Context) {
                     assetLoader.destroy()
                     scene.indirectLight = null
                     engine.destroyIndirectLight(indirectLight)
+                    if (studioCubemap != null) {
+                        engine.destroyTexture(studioCubemap)
+                    }
                     scene.removeEntity(keyLight)
                     scene.removeEntity(fillLight)
                     engine.destroyEntity(keyLight)
@@ -482,7 +483,7 @@ class FilamentOffscreenBaker(private val context: Context) {
         val readPixelsBmp = withTimeoutOrNull(2500L) { deferred.await() }
         val readerFallbackBmp = acquireBitmapFromImageReader(imageReader, size)
 
-        return if (readPixelsBmp != null && hasVisiblePixels(readPixelsBmp)) {
+        val selected = if (readPixelsBmp != null && hasVisiblePixels(readPixelsBmp)) {
             readerFallbackBmp?.recycle()
             readPixelsBmp
         } else if (readerFallbackBmp != null && hasVisiblePixels(readerFallbackBmp)) {
@@ -492,6 +493,7 @@ class FilamentOffscreenBaker(private val context: Context) {
             readerFallbackBmp?.recycle()
             readPixelsBmp ?: Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         }
+        return FilamentStudioLighting.applyLinearToSrgb(selected)
     }
 
     private fun drainImageReader(imageReader: ImageReader) {

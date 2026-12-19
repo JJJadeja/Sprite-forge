@@ -1465,8 +1465,8 @@ fun ModelEditor3DScreen(
                                         onClick = vm::clearScene,
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Text(" Clear Scene", fontSize = 12.sp)
+                                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFFF87171))
+                                        Text(" Clear Scene", fontSize = 12.sp, color = Color(0xFFF87171))
                                     }
                                 }
 

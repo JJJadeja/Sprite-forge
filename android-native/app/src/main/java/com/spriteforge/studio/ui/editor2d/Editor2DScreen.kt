@@ -224,6 +224,7 @@ fun Editor2DScreen(
     var showPreferencesSheet by remember { mutableStateOf(false) }
     var showReferenceSheet by remember { mutableStateOf(false) }
     var showResizeSheet by remember { mutableStateOf(false) }
+    var showClearWorkConfirm by remember { mutableStateOf(false) }
     var showSheetInspector by remember { mutableStateOf(false) }
     var showPaletteToolsSheet by remember { mutableStateOf(false) }
     var showCleanupFxSheet by remember { mutableStateOf(false) }
@@ -4409,7 +4410,7 @@ fun Editor2DScreen(
                             HorizontalDivider(color = Color(0xFF1E293B))
                             StudioMenuRow(
                                 icon = Icons.Default.ViewInAr,
-                                title = "Extrude Frame to 3D (Depth Sculptor)",
+                                title = "Send Frame to 3D (Depth Sculptor)",
                                 onClick = {
                                     showOverflowMenu = false
                                     showDepthSculptDialog = true
@@ -4491,6 +4492,34 @@ fun Editor2DScreen(
                                 onClick = {
                                     showOverflowMenu = false
                                     vm.requestResetZoom()
+                                }
+                            )
+                            HorizontalDivider(color = Color(0xFF1E293B))
+                            StudioMenuRow(
+                                icon = Icons.Default.ViewInAr,
+                                title = "Send Frame to 3D",
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showDepthSculptDialog = true
+                                }
+                            )
+                            HorizontalDivider(color = Color(0xFF1E293B))
+                            StudioMenuRow(
+                                icon = Icons.Default.DeleteOutline,
+                                title = "Clear Active Layer",
+                                onClick = {
+                                    showOverflowMenu = false
+                                    vm.clearActiveFrame()
+                                }
+                            )
+                            HorizontalDivider(color = Color(0xFF1E293B))
+                            StudioMenuRow(
+                                icon = Icons.Default.DeleteOutline,
+                                title = "Clear All Work",
+                                badge = "RESET",
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showClearWorkConfirm = true
                                 }
                             )
                         }
@@ -4623,6 +4652,41 @@ fun Editor2DScreen(
                 }
             }
         }
+    }
+
+    if (showClearWorkConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearWorkConfirm = false },
+            containerColor = Color(0xFF0F172A),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Clear all work?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Text(
+                    "This clears all ${state.project.frames.size} frame(s) and layers in ${state.project.name} back to a blank ${state.project.width}×${state.project.height} canvas.",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearWorkConfirm = false
+                        vm.clearAllWork()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFEF4444),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Clear All", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showClearWorkConfirm = false }) {
+                    Text("Cancel", fontSize = 12.sp)
+                }
+            }
+        )
     }
 
     if (showPromptForge2DDialog) {
@@ -5020,6 +5084,7 @@ private fun StudioMenuRow(
                 "OFF" -> Color(0xFF64748B)
                 "ON" -> Color(0xFF34D399)
                 "ACTIVE" -> Color(0xFFFBBF24)
+                "RESET" -> Color(0xFFF87171)
                 else -> Color(0xFF38BDF8)
             }
             Text(

@@ -196,10 +196,8 @@ class SpriteBaker(private val context: Context) {
                 scene.addEntities(modelInstance.entities)
                 scene.skybox = null
 
-                val indirectLight = IndirectLight.Builder()
-                    .irradiance(1, floatArrayOf(0.82f, 0.85f, 0.90f))
-                    .intensity(38_000f)
-                    .build(engine)
+                val studioCubemap = FilamentStudioLighting.createStudioReflectionCubemap(engine)
+                val indirectLight = FilamentStudioLighting.createStudioIndirectLight(engine, studioCubemap)
                 scene.indirectLight = indirectLight
 
                 val cameraNode = CameraNode(engine)
@@ -310,6 +308,9 @@ class SpriteBaker(private val context: Context) {
                     cameraNode.destroy()
                     scene.indirectLight = null
                     engine.destroyIndirectLight(indirectLight)
+                    if (studioCubemap != null) {
+                        engine.destroyTexture(studioCubemap)
+                    }
                     scene.removeEntity(keyLight)
                     scene.removeEntity(fillLight)
                     engine.destroyEntity(keyLight)
@@ -435,7 +436,7 @@ class SpriteBaker(private val context: Context) {
         val readPixelsBmp = withTimeoutOrNull(2500L) { deferred.await() }
         val readerFallbackBmp = acquireBitmapFromImageReader(imageReader, size)
 
-        return if (readPixelsBmp != null && hasVisiblePixels(readPixelsBmp)) {
+        val selected = if (readPixelsBmp != null && hasVisiblePixels(readPixelsBmp)) {
             readerFallbackBmp?.recycle()
             readPixelsBmp
         } else if (readerFallbackBmp != null && hasVisiblePixels(readerFallbackBmp)) {
@@ -445,6 +446,7 @@ class SpriteBaker(private val context: Context) {
             readerFallbackBmp?.recycle()
             readPixelsBmp ?: Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         }
+        return FilamentStudioLighting.applyLinearToSrgb(selected)
     }
 
     private fun drainImageReader(imageReader: ImageReader) {
