@@ -283,7 +283,7 @@ fun ModelEditor3DScreen(
                         )
                         StudioHeaderAction(
                             icon = Icons.Default.AutoAwesome,
-                            contentDescription = "Offline Prompt Forge",
+                            contentDescription = "Offline Voxel Builder",
                             tint = Color(0xFF38BDF8),
                             onClick = { showPromptForgeDialog = true }
                         )
@@ -1929,7 +1929,7 @@ fun ModelEditor3DScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Prompt Forge", fontSize = 12.sp)
+                        Text(" Voxel Builder", fontSize = 12.sp)
                     }
                     Button(
                         onClick = {
@@ -2159,7 +2159,7 @@ fun ModelEditor3DScreen(
             properties = DialogProperties(dismissOnClickOutside = false),
             title = {
                 Text(
-                    "Prompt-to-Voxel Forge",
+                    "Voxel Builder (Offline)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     maxLines = 1,
@@ -2227,6 +2227,12 @@ fun ModelEditor3DScreen(
                         }
                     }
 
+                    Text(
+                        text = "Built-in offline shapes (not AI). Combine a shape, color, and parts. For anything else, use Photo & Custom Server.",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+
                     OutlinedTextField(
                         value = forgePrompt,
                         onValueChange = {
@@ -2235,7 +2241,8 @@ fun ModelEditor3DScreen(
                         },
                         minLines = 1,
                         maxLines = 2,
-                        label = { Text("Voxel Prompt") },
+                        label = { Text("Keywords (optional)") },
+                        placeholder = { Text("e.g. dragon frost wings", fontSize = 11.sp) },
                         trailingIcon = {
                             if (forgePrompt.isNotEmpty()) {
                                 IconButton(
@@ -2244,14 +2251,21 @@ fun ModelEditor3DScreen(
                                         forgeSeed = 0
                                     }
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear prompt", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Clear keywords", modifier = Modifier.size(16.dp))
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (!livePreview.matchedBuiltInShape && forgePrompt.isNotBlank()) {
+                        Text(
+                            text = "No built-in shape matches \"${forgePrompt.trim()}\" — showing Hero / Knight. Pick one of the shapes below.",
+                            fontSize = 10.sp,
+                            color = Color(0xFFFBBF24)
+                        )
+                    }
 
-                    Text("1-Tap Subject", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    Text("1. Pick Shape (${OfflinePromptForgeEngine.SUBJECT_TAGS.size} built-in)", fontSize = 10.sp, color = Color(0xFF94A3B8))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(OfflinePromptForgeEngine.SUBJECT_TAGS) { tag ->
                             FilterChip(
@@ -2267,7 +2281,7 @@ fun ModelEditor3DScreen(
                         }
                     }
 
-                    Text("Style & Parts", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    Text("2. Pick Color & Parts", fontSize = 10.sp, color = Color(0xFF94A3B8))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(OfflinePromptForgeEngine.STYLE_TAGS) { tag ->
                             FilterChip(
@@ -2293,7 +2307,7 @@ fun ModelEditor3DScreen(
                         }
                     }
 
-                    Text("Quick Presets", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    Text("Combo Ideas", fontSize = 10.sp, color = Color(0xFF94A3B8))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(OfflinePromptForgeEngine.SAMPLE_PROMPTS) { sample ->
                             FilterChip(

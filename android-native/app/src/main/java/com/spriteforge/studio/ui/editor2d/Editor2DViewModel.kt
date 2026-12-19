@@ -722,7 +722,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
             cur.copy(
                 project = cur.project.copy(palette = mergedPalette),
                 activeColor = forged.palette.firstOrNull() ?: cur.activeColor,
-                statusBanner = "Forged 2D ${forged.title} (${deltas.size} px)"
+                statusBanner = "Built 2D ${forged.title} (${deltas.size} px)"
             )
         }
         refreshBitmaps()

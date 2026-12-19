@@ -1216,7 +1216,7 @@ class ModelEditor3DViewModel(app: Application) : AndroidViewModel(app) {
                 cameraPanX = 0f,
                 cameraPanY = 0f,
                 canUndo = undoStack.isNotEmpty(),
-                statusMessage = "Forged ${forged.summary}$rigTag"
+                statusMessage = "Built ${forged.summary}$rigTag"
             )
         }
         saveProjectImmediately()

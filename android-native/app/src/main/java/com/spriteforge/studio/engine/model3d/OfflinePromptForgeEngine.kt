@@ -191,7 +191,8 @@ data class PromptForgeResult(
     val gridSize: Int,
     val voxels: List<VoxelBlock>,
     val materials: Map<Int, VoxelMaterialProperties>,
-    val palette: List<Int>
+    val palette: List<Int>,
+    val matchedBuiltInShape: Boolean = true
 )
 
 /**
@@ -238,6 +239,10 @@ object OfflinePromptForgeEngine {
         "butterfly", "butterflies", "moth", "monarch", "morpho", "dragonfly", "fairy", "pixie", "fey", "sprite"
     )
     private val ANGEL_WORDS = setOf("angel", "angelic", "seraph", "valkyrie", "pegasus", "bird", "swan", "dove", "owl", "phoenix")
+    private val HERO_WORDS = setOf(
+        "hero", "knight", "samurai", "paladin", "warrior", "soldier", "guard",
+        "guardian", "wizard", "mage", "ninja", "rogue", "assassin", "king", "prince", "lord", "emperor", "necromancer"
+    )
     private val SKIN_TONE_DEFAULT = 0xFFFAD3C0.toInt()
     private val BLUSH_COLOR = 0xFFF472B6.toInt()
     private val CROWN_GOLD = 0xFFFACC15.toInt()
@@ -1109,6 +1114,9 @@ object OfflinePromptForgeEngine {
             }
             .ifBlank { "${theme.label} ${archetype.label}" }
 
+        val matchedShape = archetype != ForgeArchetype.HUMANOID_HERO ||
+            tokens.any { it in HERO_WORDS } ||
+            rawPrompt.isBlank()
         val summary = "${theme.label} · ${archetype.label} (${outGridSize}³, ${voxels.size}v)"
         return PromptForgeResult(
             title = title,
@@ -1118,7 +1126,8 @@ object OfflinePromptForgeEngine {
             gridSize = outGridSize,
             voxels = voxels,
             materials = materials,
-            palette = palette
+            palette = palette,
+            matchedBuiltInShape = matchedShape
         )
     }
 

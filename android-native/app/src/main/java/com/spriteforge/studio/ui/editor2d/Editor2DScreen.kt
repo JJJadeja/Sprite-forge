@@ -3299,7 +3299,7 @@ fun Editor2DScreen(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Prompt → Sprite", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        Text("Sprite Builder", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
@@ -4303,7 +4303,7 @@ fun Editor2DScreen(
                     )
                     StudioQuickTile(
                         icon = Icons.Default.AutoAwesome,
-                        label = "Forge",
+                        label = "Builder",
                         tint = Color(0xFFA78BFA),
                         onClick = {
                             showOverflowMenu = false
@@ -4381,7 +4381,7 @@ fun Editor2DScreen(
                         0 -> { // Create
                             StudioMenuRow(
                                 icon = Icons.Default.AutoAwesome,
-                                title = "Prompt-to-Sprite Forge",
+                                title = "Sprite Builder (Shapes & Parts)",
                                 badge = "OFFLINE",
                                 onClick = {
                                     showOverflowMenu = false
@@ -4665,7 +4665,7 @@ fun Editor2DScreen(
             properties = DialogProperties(dismissOnClickOutside = false),
             title = {
                 Text(
-                    "Prompt-to-Sprite Forge",
+                    "Sprite Builder (Offline)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     maxLines = 1,
@@ -4728,6 +4728,12 @@ fun Editor2DScreen(
                         }
                     }
 
+                    Text(
+                        text = "Built-in offline shapes (not AI). Combine a shape, color, and gear. For anything else, use Photo & Custom Server.",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+
                     OutlinedTextField(
                         value = forgePrompt,
                         onValueChange = {
@@ -4736,7 +4742,8 @@ fun Editor2DScreen(
                         },
                         minLines = 1,
                         maxLines = 2,
-                        label = { Text("Sprite Prompt") },
+                        label = { Text("Keywords (optional)") },
+                        placeholder = { Text("e.g. princess pink wings", fontSize = 11.sp) },
                         trailingIcon = {
                             if (forgePrompt.isNotEmpty()) {
                                 IconButton(
@@ -4745,14 +4752,21 @@ fun Editor2DScreen(
                                         forgeSeed = 0
                                     }
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear prompt", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Clear keywords", modifier = Modifier.size(16.dp))
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (!previewData.first.matchedBuiltInShape && forgePrompt.isNotBlank()) {
+                        Text(
+                            text = "No built-in shape matches \"${forgePrompt.trim()}\" — showing Hero / Knight. Pick one of the shapes below.",
+                            fontSize = 10.sp,
+                            color = Color(0xFFFBBF24)
+                        )
+                    }
 
-                    Text("1-Tap Subject", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    Text("1. Pick Shape (${OfflinePromptForgeEngine.SUBJECT_TAGS.size} built-in)", fontSize = 10.sp, color = Color(0xFF94A3B8))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(OfflinePromptForgeEngine.SUBJECT_TAGS) { tag ->
                             FilterChip(
@@ -4768,7 +4782,7 @@ fun Editor2DScreen(
                         }
                     }
 
-                    Text("Style & Gear", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    Text("2. Pick Color & Parts", fontSize = 10.sp, color = Color(0xFF94A3B8))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(OfflinePromptForgeEngine.STYLE_TAGS) { tag ->
                             FilterChip(
@@ -4794,7 +4808,7 @@ fun Editor2DScreen(
                         }
                     }
 
-                    Text("Quick Presets", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                    Text("Combo Ideas", fontSize = 10.sp, color = Color(0xFF94A3B8))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(OfflinePromptForgeEngine.SAMPLE_PROMPTS) { sample ->
                             FilterChip(
