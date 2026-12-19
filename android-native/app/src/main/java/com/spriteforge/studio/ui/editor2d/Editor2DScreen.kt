@@ -5002,12 +5002,18 @@ private fun StudioMenuRow(
             modifier = Modifier.weight(1f)
         )
         if (badge != null) {
+            val badgeColor = when (badge) {
+                "OFF" -> Color(0xFF64748B)
+                "ON" -> Color(0xFF34D399)
+                "ACTIVE" -> Color(0xFFFBBF24)
+                else -> Color(0xFF38BDF8)
+            }
             Text(
                 text = badge,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                color = if (badge == "OFF") Color(0xFF64748B) else Color(0xFF34D399),
+                color = badgeColor,
                 maxLines = 1,
                 softWrap = false
             )

@@ -203,20 +203,20 @@ object OfflinePromptForgeEngine {
 
     val SAMPLE_PROMPTS: List<String> = listOf(
         "butterfly princess",
-        "frost dragon wings glowing",
-        "pink cat wizard staff",
-        "pastel fairy wand crown",
-        "cyber samurai neon katana",
-        "sakura rose flower",
-        "starlight ghost glowing",
-        "royal golden knight shield",
-        "ocean starship neon",
-        "toxic emerald slime",
+        "frost dragon",
+        "pink cat wizard",
+        "pastel fairy wand",
+        "cyber samurai",
+        "sakura rose",
+        "starlight ghost",
+        "golden knight",
+        "ocean starship",
+        "emerald slime",
         "pearl angel wings",
-        "lava mech golem cannon",
-        "ancient oak tree forest",
-        "arcane stone wizard tower",
-        "inferno lantern torch"
+        "lava mech golem",
+        "oak tree forest",
+        "wizard tower",
+        "inferno lantern"
     )
 
     val SUBJECT_TAGS: List<String> = listOf(
@@ -530,10 +530,10 @@ object OfflinePromptForgeEngine {
                         put(11, 14, 8, highlightColor)
                     }
                     hasWand -> {
-                        for (y in 5..10) put(11, y, 9, CROWN_GOLD)
-                        put(11, 11, 9, gColor)
-                        put(10, 11, 9, gColor); put(12, 11, 9, gColor)
-                        put(11, 12, 9, 0xFFFFFFFF.toInt())
+                        for (y in 5..10) put(12, y, 9, CROWN_GOLD)
+                        put(12, 11, 9, gColor)
+                        put(11, 11, 9, gColor); put(13, 11, 9, gColor)
+                        put(12, 12, 9, 0xFFFFFFFF.toInt())
                     }
                 }
                 if (hasShield) {

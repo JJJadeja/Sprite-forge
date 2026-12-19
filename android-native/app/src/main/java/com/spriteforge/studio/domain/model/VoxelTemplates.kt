@@ -11,46 +11,78 @@ data class VoxelTemplate(
 object VoxelTemplates {
 
     val HERO_BOT: VoxelTemplate by lazy {
-        val metal = 0xFFC0CBDC.toInt()
+        val armor = 0xFF94A3B8.toInt()
+        val armorLight = 0xFFD0DCE8.toInt()
         val gold = 0xFFFEAE34.toInt()
-        val visor = 0xFF0099DB.toInt()
-        val matte = 0xFF733E39.toInt()
-        val blocks = ArrayList<VoxelBlock>()
+        val visor = 0xFF00D8FF.toInt()
+        val frame = 0xFF334155.toInt()
+        val blocks = LinkedHashMap<Triple<Int, Int, Int>, Int>()
 
-        for (x in 4..7) {
-            for (z in 4..7) {
-                blocks.add(VoxelBlock(x, 0, z, matte))
+        fun put(x: Int, y: Int, z: Int, c: Int) {
+            if (x in 0..11 && y in 0..11 && z in 0..11) {
+                blocks[Triple(x, y, z)] = c
             }
         }
-        for (y in 1..3) {
-            for (x in 4..7) {
-                for (z in 4..7) {
-                    val c = if (y == 2 && z == 7 && (x == 5 || x == 6)) gold else metal
-                    blocks.add(VoxelBlock(x, y, z, c))
+        fun box(x0: Int, y0: Int, z0: Int, x1: Int, y1: Int, z1: Int, c: Int) {
+            for (y in y0..y1) {
+                for (x in x0..x1) {
+                    for (z in z0..z1) put(x, y, z, c)
                 }
             }
         }
-        for (y in 4..6) {
-            for (x in 4..7) {
-                for (z in 4..7) {
-                    val c = if (y == 5 && z == 7 && (x == 5 || x == 6)) visor else metal
-                    blocks.add(VoxelBlock(x, y, z, c))
-                }
-            }
+
+        // Boots & separated legs
+        box(3, 0, 4, 4, 0, 7, frame)
+        box(7, 0, 4, 8, 0, 7, frame)
+        put(3, 0, 8, frame); put(4, 0, 8, frame)
+        put(7, 0, 8, frame); put(8, 0, 8, frame)
+        box(3, 1, 5, 4, 2, 7, armor)
+        box(7, 1, 5, 8, 2, 7, armor)
+
+        // Pelvis / belt
+        box(3, 3, 5, 8, 3, 7, frame)
+        put(5, 3, 7, gold); put(6, 3, 7, gold)
+
+        // Broad chest armor + glowing core
+        box(3, 4, 4, 8, 6, 7, armor)
+        box(4, 5, 7, 7, 6, 7, armorLight)
+        put(5, 5, 7, visor); put(6, 5, 7, visor)
+
+        // Shoulder pauldrons & arms
+        box(1, 5, 5, 2, 6, 7, armorLight)
+        box(9, 5, 5, 10, 6, 7, armorLight)
+        put(1, 6, 6, gold); put(10, 6, 6, gold)
+        box(1, 3, 5, 2, 4, 6, armor)
+        box(9, 3, 5, 10, 4, 6, armor)
+        put(1, 2, 6, frame); put(10, 2, 6, frame)
+
+        // Compact jetpack on back
+        box(4, 4, 3, 7, 6, 3, frame)
+        put(4, 3, 3, visor); put(7, 3, 3, visor)
+
+        // Head + glowing visor + crest
+        box(4, 7, 4, 7, 9, 7, armorLight)
+        box(4, 8, 7, 7, 8, 7, visor)
+        put(4, 9, 7, armor); put(7, 9, 7, armor)
+        // Top fin / antenna ears
+        box(5, 10, 5, 6, 10, 6, gold)
+        put(3, 9, 5, gold); put(8, 9, 5, gold)
+
+        val voxelList = blocks.entries.map { (pos, col) ->
+            VoxelBlock(pos.first, pos.second, pos.third, col)
         }
-        blocks.add(VoxelBlock(5, 7, 5, gold))
-        blocks.add(VoxelBlock(6, 7, 5, gold))
 
         VoxelTemplate(
             id = "hero_bot",
             name = "Hero Bot",
             gridSize = 12,
-            voxels = blocks,
+            voxels = voxelList,
             materials = mapOf(
-                metal to VoxelMaterialProperties(metallic = 0.88f, roughness = 0.18f),
-                gold to VoxelMaterialProperties(metallic = 0.94f, roughness = 0.22f),
-                visor to VoxelMaterialProperties(metallic = 0.12f, roughness = 0.16f),
-                matte to VoxelMaterialProperties(metallic = 0.00f, roughness = 0.88f)
+                armor to VoxelMaterialProperties(metallic = 0.84f, roughness = 0.24f),
+                armorLight to VoxelMaterialProperties(metallic = 0.90f, roughness = 0.16f),
+                gold to VoxelMaterialProperties(metallic = 0.95f, roughness = 0.18f),
+                visor to VoxelMaterialProperties(metallic = 0.10f, roughness = 0.14f, emissive = 0.88f),
+                frame to VoxelMaterialProperties(metallic = 0.35f, roughness = 0.65f)
             )
         )
     }

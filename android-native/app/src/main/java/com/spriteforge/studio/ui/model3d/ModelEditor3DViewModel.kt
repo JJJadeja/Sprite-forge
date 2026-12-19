@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.abs
 
 enum class VoxelToolMode(val label: String) {
     ORBIT("Orbit"),
@@ -112,6 +113,20 @@ data class ModelEditor3DUiState(
 ) {
     val viewportVoxels: List<VoxelBlock>
         get() = if (showLimbZoneOverlay) VoxelAutoRigEngine.generateZonePreviewVoxels(voxels) else voxels
+
+    val isCameraAngleCustom: Boolean
+        get() {
+            val dy = abs(((cameraYawDeg - cameraPreset.yawOffsetDeg + 540f) % 360f) - 180f)
+            val dp = abs(cameraPitchDeg - cameraPreset.pitchDeg)
+            return dy > 2.5f || dp > 2.5f
+        }
+
+    val isCameraTransformed: Boolean
+        get() = isCameraAngleCustom ||
+            cameraZoom > 1.05f ||
+            cameraZoom < 0.95f ||
+            abs(cameraPanX) > 4f ||
+            abs(cameraPanY) > 4f
 
     val detectedLimbSummary: Map<VoxelLimbZone, Int>
         get() = VoxelAutoRigEngine.classifyLimbs(voxels).zones

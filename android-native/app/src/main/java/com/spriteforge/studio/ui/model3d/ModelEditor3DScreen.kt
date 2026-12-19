@@ -302,18 +302,6 @@ fun ModelEditor3DScreen(
                             }
                         )
                         StudioHeaderAction(
-                            icon = Icons.Default.Contrast,
-                            contentDescription = "Depth Preview",
-                            highlighted = state.depthPreview,
-                            onClick = vm::toggleDepthPreview
-                        )
-                        StudioHeaderAction(
-                            icon = if (state.autoRotate) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
-                            contentDescription = "Auto Rotate",
-                            highlighted = state.autoRotate,
-                            onClick = vm::toggleAutoRotate
-                        )
-                        StudioHeaderAction(
                             icon = Icons.Default.Archive,
                             contentDescription = "Export GLB",
                             enabled = !state.isExportingGlb && state.voxels.isNotEmpty(),
@@ -628,11 +616,7 @@ fun ModelEditor3DScreen(
                             )
                         }
                     }
-                    val isTransformed = state.cameraZoom > 1.05f ||
-                        state.cameraZoom < 0.95f ||
-                        abs(state.cameraPanX) > 4f ||
-                        abs(state.cameraPanY) > 4f
-                    if (isTransformed) {
+                    if (state.isCameraTransformed) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -642,13 +626,20 @@ fun ModelEditor3DScreen(
                                 .clickable(onClick = vm::resetCameraView)
                                 .padding(horizontal = 7.dp, vertical = 5.dp)
                         ) {
-                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Fit 3D View", tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
+                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Reset 3D View", tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
+                            val zoomLabel = if (state.cameraZoom > 1.05f || state.cameraZoom < 0.95f) {
+                                " ${String.format(java.util.Locale.US, "%.1f×", state.cameraZoom)}"
+                            } else {
+                                " Reset"
+                            }
                             Text(
-                                text = " ${String.format(java.util.Locale.US, "%.1f×", state.cameraZoom)}",
+                                text = zoomLabel,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -657,12 +648,23 @@ fun ModelEditor3DScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xCC0F172A))
-                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                            .border(
+                                1.dp,
+                                if (state.isCameraAngleCustom) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF334155),
+                                RoundedCornerShape(8.dp)
+                            )
                             .clickable(onClick = vm::cycleCameraPreset)
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
-                        Text(" ${state.cameraPreset.label}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text(
+                            text = " ${if (state.isCameraAngleCustom) "Free" else state.cameraPreset.label}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
@@ -777,6 +779,12 @@ fun ModelEditor3DScreen(
                                 color = Color.White
                             )
                         }
+
+                        Box(
+                            modifier = Modifier
+                                .size(width = 1.dp, height = 22.dp)
+                                .background(Color(0xFF334155))
+                        )
 
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1246,51 +1254,36 @@ fun ModelEditor3DScreen(
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("Voxel Sculpture Tools (Hold any tool for settings)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
-                                FlowRow(
+                                Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val toolsOrdered = if (prefs.leftHandedLayout) VoxelToolMode.entries.reversed() else VoxelToolMode.entries
-                                    toolsOrdered.forEach { tool ->
-                                        val selected = state.activeTool == tool
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(if (selected) Color(0xFF0369A1) else Color(0xFF1E293B))
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (selected) Color(0xFF38BDF8) else Color(0xFF334155),
-                                                    shape = RoundedCornerShape(9.dp)
-                                                )
-                                                .combinedClickable(
-                                                    onClick = { vm.selectTool(tool) },
-                                                    onLongClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        vm.selectTool(tool)
-                                                        toolSettingsTarget = tool
-                                                    }
-                                                )
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = voxelToolIcon(tool),
-                                                contentDescription = tool.label,
-                                                tint = if (selected) Color.White else Color(0xFF38BDF8),
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = tool.label,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = Color.White
-                                            )
-                                        }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Active Tool: ${state.activeTool.label}",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Pick tools from the strip above · Hold for options",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF94A3B8),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { toolSettingsTarget = state.activeTool },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Text(" Options", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                     }
                                 }
 
@@ -2620,6 +2613,7 @@ private fun VoxelPbrViewportCanvas(
     modifier: Modifier = Modifier
 ) {
     val reusablePath = remember { Path() }
+    val edgeStroke = remember { Stroke(width = 0.7f) }
     val cornerX = remember { FloatArray(8) }
     val cornerY = remember { FloatArray(8) }
     val cornerD = remember { FloatArray(8) }
@@ -2883,6 +2877,7 @@ private fun VoxelPbrViewportCanvas(
 
         val span = max(0.01f, maxDepth - minDepth)
 
+        val drawCubeEdges = !depthPreview && size.minDimension >= 140f && activeVoxels.size <= 1600
         for (face in facesToDraw) {
             val fill = if (depthPreview) {
                 val t = ((maxDepth - face.depth) / span).coerceIn(0f, 1f)
@@ -2898,6 +2893,15 @@ private fun VoxelPbrViewportCanvas(
             reusablePath.lineTo(face.p3.x, face.p3.y)
             reusablePath.close()
             drawPath(path = reusablePath, color = fill)
+            if (drawCubeEdges) {
+                val lum = fill.red * 0.299f + fill.green * 0.587f + fill.blue * 0.114f
+                val edgeColor = if (lum < 0.22f) {
+                    Color.White.copy(alpha = 0.11f)
+                } else {
+                    Color.Black.copy(alpha = 0.16f)
+                }
+                drawPath(path = reusablePath, color = edgeColor, style = edgeStroke)
+            }
         }
 
         pendingBoxAnchor?.let { anchor ->
