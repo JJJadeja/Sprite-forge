@@ -2372,13 +2372,17 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val activeId = _uiState.value.project.id
             ProjectStorage.deleteProject(getApplication(), id)
+            val remaining = ProjectStorage.listSavedProjects(getApplication())
             var nextProject = _uiState.value.project
             if (activeId == id) {
-                nextProject = ProjectStorage.createBlankProject()
-                ProjectStorage.saveActiveProject(getApplication(), nextProject)
+                nextProject = remaining.firstOrNull()?.let { ProjectStorage.loadProjectById(getApplication(), it.id) }
+                    ?: ProjectStorage.createBlankProject()
+                if (remaining.isNotEmpty()) {
+                    ProjectStorage.saveActiveProject(getApplication(), nextProject)
+                }
                 history.clear()
             }
-            val projects = ProjectStorage.listSavedProjects(getApplication())
+            val projects = remaining
             _uiState.update {
                 it.copy(
                     project = nextProject,

@@ -66,9 +66,7 @@ object ProjectStorage {
                 json.decodeFromString<SpriteProject>(target.readText(Charsets.UTF_8))
             }.getOrNull()?.let { return@withContext it }
         }
-        val blank = createBlankProject()
-        saveActiveProject(context, blank)
-        blank
+        return@withContext createBlankProject()
     }
 
     suspend fun listSavedProjects(context: Context): List<SavedProjectSummary> = withContext(Dispatchers.IO) {
@@ -112,7 +110,7 @@ object ProjectStorage {
         )
 
     fun createBlankProject(
-        name: String = "HeroSprite",
+        name: String = "Untitled",
         width: Int = 32,
         height: Int = 32
     ): SpriteProject {
