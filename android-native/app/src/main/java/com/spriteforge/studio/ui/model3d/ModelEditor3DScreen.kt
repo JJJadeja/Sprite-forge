@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -124,6 +125,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -2162,7 +2164,15 @@ fun ModelEditor3DScreen(
         AlertDialog(
             onDismissRequest = { showPromptForgeDialog = false },
             properties = DialogProperties(dismissOnClickOutside = false),
-            title = { Text("Offline Prompt-to-Voxel Forge", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = {
+                Text(
+                    "Prompt-to-Voxel Forge",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -2215,10 +2225,11 @@ fun ModelEditor3DScreen(
                                 maxLines = 2
                             )
                             OutlinedButton(
-                                onClick = { forgeSeed++ }
+                                onClick = { forgeSeed++ },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Text(" Variation #${forgeSeed + 1}", fontSize = 10.sp)
+                                Text(" Variation #${forgeSeed + 1}", fontSize = 10.sp, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -2326,7 +2337,10 @@ fun ModelEditor3DScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPromptForgeDialog = false }) { Text("Cancel") }
+                TextButton(
+                    onClick = { showPromptForgeDialog = false },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) { Text("Cancel", maxLines = 1, softWrap = false) }
             },
             confirmButton = {
                 Button(
@@ -2338,9 +2352,10 @@ fun ModelEditor3DScreen(
                             autoWalkRig = autoWalkRig
                         )
                         showPromptForgeDialog = false
-                    }
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text(if (autoWalkRig) "Apply + Walk Rig" else "Apply 3D Model")
+                    Text(if (autoWalkRig) "Apply + Rig" else "Apply 3D", maxLines = 1, softWrap = false)
                 }
             }
         )
@@ -2350,7 +2365,15 @@ fun ModelEditor3DScreen(
         AlertDialog(
             onDismissRequest = { showPhoto3DDialog = false },
             properties = DialogProperties(dismissOnClickOutside = false),
-            title = { Text("Photo / Camera to 3D Voxel", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = {
+                Text(
+                    "Photo to 3D Voxel",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -2449,6 +2472,7 @@ fun ModelEditor3DScreen(
                                 showPhoto3DDialog = false
                                 photoTo3DGalleryLauncher.launch("image/*")
                             },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2479,10 +2503,11 @@ fun ModelEditor3DScreen(
                                     }
                                 }
                             },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(" Snap Camera", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            Text(" Camera", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
