@@ -4554,7 +4554,7 @@ fun Editor2DScreen(
                             HorizontalDivider(color = Color(0xFF1E293B))
                             StudioMenuRow(
                                 icon = Icons.Default.FolderOpen,
-                                title = "Import .sforge / ZIP",
+                                title = "Import .spx2d / ZIP",
                                 onClick = {
                                     showOverflowMenu = false
                                     importProjectLauncher.launch(arrayOf("*/*"))

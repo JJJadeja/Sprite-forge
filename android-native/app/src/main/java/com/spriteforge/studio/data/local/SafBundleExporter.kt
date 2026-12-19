@@ -139,7 +139,7 @@ object SafBundleExporter {
                 zip.closeEntry()
 
                 if (project != null) {
-                    zip.putNextEntry(ZipEntry("$baseName.sforge"))
+                    zip.putNextEntry(ZipEntry("$baseName.spx2d"))
                     zip.write(json.encodeToString(project).toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
                 }
@@ -591,7 +591,7 @@ object SafBundleExporter {
             ZipInputStream(BufferedInputStream(rawBytes.inputStream())).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
-                    if (!entry.isDirectory && entry.name.endsWith(".sforge", ignoreCase = true)) {
+                    if (!entry.isDirectory && (entry.name.endsWith(".spx2d", ignoreCase = true) || entry.name.endsWith(".sforge", ignoreCase = true))) {
                         val content = zip.readBytes().toString(Charsets.UTF_8)
                         return@withContext runCatching {
                             json.decodeFromString<SpriteProject>(content)

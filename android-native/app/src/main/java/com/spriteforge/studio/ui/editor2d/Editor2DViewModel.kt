@@ -2418,7 +2418,7 @@ class Editor2DViewModel(app: Application) : AndroidViewModel(app) {
                 StudioBridge.updateSharedPalette(loaded.palette)
                 refreshBitmaps()
             } else {
-                _uiState.update { it.copy(statusBanner = "Could not read .sforge or ZIP project") }
+                _uiState.update { it.copy(statusBanner = "Could not read .spx2d or ZIP project") }
             }
         }
     }
