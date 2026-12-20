@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import java.util.PriorityQueue
 import kotlin.math.max
+import kotlin.math.sqrt
 
 object MedianCutQuantizer {
 
@@ -14,9 +15,13 @@ object MedianCutQuantizer {
         val weight: Int
     ) {
         val rgb: Int get() = Color.rgb(r, g, b)
+        val luma: Float get() = 0.299f * r + 0.587f * g + 0.114f * b
     }
 
-    private class ColorBox(val items: List<WeightedColor>) {
+    private class ColorBox(
+        val items: List<WeightedColor>,
+        private val perceptualWeighting: Boolean = false
+    ) {
         var rMin = 255; var rMax = 0
         var gMin = 255; var gMax = 0
         var bMin = 255; var bMax = 0
@@ -38,10 +43,14 @@ object MedianCutQuantizer {
         val gSpan: Int get() = gMax - gMin
         val bSpan: Int get() = bMax - bMin
 
-        val splitScore: Long
+        val splitScore: Double
             get() {
-                val maxSpan = maxOf(rSpan, gSpan, bSpan).toLong()
-                return maxSpan * totalWeight
+                val maxSpan = maxOf(rSpan, gSpan, bSpan).toDouble()
+                return if (perceptualWeighting) {
+                    maxSpan * sqrt(totalWeight.coerceAtLeast(1L).toDouble())
+                } else {
+                    maxSpan * totalWeight.toDouble()
+                }
             }
 
         fun split(): Pair<ColorBox, ColorBox>? {
@@ -63,8 +72,8 @@ object MedianCutQuantizer {
                     break
                 }
             }
-            return ColorBox(sorted.subList(0, splitIdx)) to
-                ColorBox(sorted.subList(splitIdx, sorted.size))
+            return ColorBox(sorted.subList(0, splitIdx), perceptualWeighting) to
+                ColorBox(sorted.subList(splitIdx, sorted.size), perceptualWeighting)
         }
 
         fun averageColor(): Int {
@@ -84,7 +93,18 @@ object MedianCutQuantizer {
         }
     }
 
-    fun extractPalette(source: Bitmap, targetColors: Int = 16): List<Int> {
+    private fun colorDistSq(a: WeightedColor, bRgb: Int): Int {
+        val dr = a.r - Color.red(bRgb)
+        val dg = a.g - Color.green(bRgb)
+        val db = a.b - Color.blue(bRgb)
+        return 3 * dr * dr + 4 * dg * dg + 2 * db * db
+    }
+
+    fun extractPalette(
+        source: Bitmap,
+        targetColors: Int = 16,
+        preserveExtremes: Boolean = false
+    ): List<Int> {
         val w = source.width
         val h = source.height
         if (w <= 0 || h <= 0) return emptyList()
@@ -133,10 +153,52 @@ object MedianCutQuantizer {
             return weighted.sortedByDescending { it.weight }.map { it.rgb }
         }
 
-        val queue = PriorityQueue<ColorBox>(compareByDescending { it.splitScore })
-        queue.add(ColorBox(weighted))
+        val reserved = ArrayList<Int>(4)
+        if (preserveExtremes && targetColors >= 12) {
+            // 1. Deepest dark anchor (pupils, eyelashes, brows, dark animal nose)
+            val darkest = weighted.minByOrNull { it.luma }
+            if (darkest != null) reserved.add(darkest.rgb)
 
-        while (queue.size < targetColors) {
+            // 2. Brightest clean highlight anchor (sclera whites, eye catchlights, teeth)
+            val brightest = weighted
+                .filter { wc ->
+                    val maxC = maxOf(wc.r, wc.g, wc.b)
+                    val minC = minOf(wc.r, wc.g, wc.b)
+                    (maxC - minC) <= 55
+                }
+                .maxByOrNull { it.luma }
+                ?: weighted.maxByOrNull { it.luma }
+            if (brightest != null && reserved.none { colorDistSq(brightest, it) < 28 * 28 * 9 }) {
+                reserved.add(brightest.rgb)
+            }
+
+            // 3. Secondary dark accent distinct from deepest black (eyelid creases, nostrils, lips)
+            val secondaryDark = weighted
+                .filter { it.luma < 95f && reserved.all { r -> colorDistSq(it, r) >= 34 * 34 * 9 } }
+                .minByOrNull { it.luma }
+            if (secondaryDark != null) reserved.add(secondaryDark.rgb)
+
+            // 4. Most visually distinct minor color (blue/green irises, lip tint, collar badge)
+            var sumR = 0L; var sumG = 0L; var sumB = 0L; var sumW = 0L
+            for (wc in weighted) {
+                val wt = wc.weight.toLong()
+                sumR += wc.r * wt; sumG += wc.g * wt; sumB += wc.b * wt; sumW += wt
+            }
+            val n = sumW.coerceAtLeast(1L)
+            val meanRgb = Color.rgb((sumR / n).toInt(), (sumG / n).toInt(), (sumB / n).toInt())
+            val salient = weighted
+                .filter { reserved.all { r -> colorDistSq(it, r) >= 40 * 40 * 9 } }
+                .maxByOrNull { colorDistSq(it, meanRgb).toDouble() * sqrt(it.weight.toDouble()) }
+            if (salient != null && colorDistSq(salient, meanRgb) >= 50 * 50 * 9) {
+                reserved.add(salient.rgb)
+            }
+        }
+
+        val medianCutTarget = (targetColors - reserved.size).coerceAtLeast(4)
+        val queue = PriorityQueue<ColorBox>(compareByDescending { it.splitScore })
+        queue.add(ColorBox(weighted, perceptualWeighting = preserveExtremes))
+
+        while (queue.size < medianCutTarget) {
             val widest = queue.poll() ?: break
             val split = widest.split()
             if (split == null) {
@@ -146,6 +208,7 @@ object MedianCutQuantizer {
             queue.add(split.first)
             queue.add(split.second)
         }
-        return queue.sortedByDescending { it.totalWeight }.map { it.averageColor() }
+        val mainColors = queue.sortedByDescending { it.totalWeight }.map { it.averageColor() }
+        return (mainColors + reserved).distinct().take(targetColors)
     }
 }

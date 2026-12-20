@@ -132,13 +132,17 @@ object ForegroundSubjectEngine {
             }
         }
 
-        val fallback = withContext(Dispatchers.Default) {
+        val (fallback, fullSceneKept) = withContext(Dispatchers.Default) {
             stripBackdropAdaptive(source)
         }
         return ForegroundCutoutResult(
             bitmap = fallback,
             usedNeuralSegmenter = false,
-            note = "Standard Offline (Adaptive Cutout)"
+            note = if (fullSceneKept) {
+                "Standard Offline (Full Scene Kept)"
+            } else {
+                "Standard Offline (Adaptive Cutout)"
+            }
         )
     }
 
@@ -205,7 +209,7 @@ object ForegroundSubjectEngine {
 
         val fgMask = BooleanArray(w * h)
         for (i in cutPixels.indices) {
-            if (Color.alpha(cutPixels[i]) >= 68) {
+            if (Color.alpha(cutPixels[i]) >= 96) {
                 fgMask[i] = true
             }
         }
@@ -410,7 +414,7 @@ object ForegroundSubjectEngine {
      * Pure-Kotlin multi-corner clustering + border flood-fill foreground retention
      * fallback when ML Kit dynamic model isn't cached or on non-GMS devices.
      */
-    private fun stripBackdropAdaptive(source: Bitmap): Bitmap {
+    private fun stripBackdropAdaptive(source: Bitmap): Pair<Bitmap, Boolean> {
         val maxSide = 224
         val scale = min(1f, maxSide.toFloat() / max(source.width, source.height).coerceAtLeast(1))
         val w = (source.width * scale).roundToInt().coerceIn(16, maxSide)
@@ -438,7 +442,7 @@ object ForegroundSubjectEngine {
             val key = ((Color.red(c) ushr 5) shl 6) or ((Color.green(c) ushr 5) shl 3) or (Color.blue(c) ushr 5)
             bins.getOrPut(key) { ArrayList() }.add(c)
         }
-        val anchors = bins.values.sortedByDescending { it.size }.take(3).map { group ->
+        val anchors = bins.values.sortedByDescending { it.size }.take(2).map { group ->
             var sr = 0L
             var sg = 0L
             var sb = 0L
@@ -449,6 +453,18 @@ object ForegroundSubjectEngine {
             }
             val n = group.size.coerceAtLeast(1)
             Triple((sr / n).toInt(), (sg / n).toInt(), (sb / n).toInt())
+        }
+
+        // If borders are chaotic/busy with many different colors (multi-object room/table scene),
+        // keeping the full clean frame avoids shredding subjects into floating scraps.
+        val topAnchorShare = (bins.values.sortedByDescending { it.size }.take(2).sumOf { it.size }).toFloat() /
+            cornerSamples.size.coerceAtLeast(1).toFloat()
+        if (topAnchorShare < 0.42f) {
+            val fullOut = IntArray(w * h) { i -> 0xFF000000.toInt() or (pixels[i] and 0x00FFFFFF) }
+            workBmp.recycle()
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                setPixels(fullOut, 0, w, 0, 0, w, h)
+            } to true
         }
 
         fun matchesAnyAnchor(argb: Int, tolSq: Float): Boolean {
@@ -465,7 +481,7 @@ object ForegroundSubjectEngine {
             return false
         }
 
-        val tolSq = 62f * 62f
+        val tolSq = 36f * 36f
         val visited = BooleanArray(w * h)
         val queue = IntArray(w * h)
         var head = 0
@@ -498,17 +514,70 @@ object ForegroundSubjectEngine {
             if (cy < h - 1) enqueue(cx, cy + 1)
         }
 
-        val out = IntArray(w * h)
-        val keepAll = tail >= (w * h * 0.90f).toInt()
+        val totalPx = w * h
+        val keptFg = totalPx - tail
+        val keptRatio = keptFg.toFloat() / totalPx.coerceAtLeast(1).toFloat()
+
+        // Connected-component check rejects fragmented confetti cutouts (e.g. shiny bowls on dark tables)
+        val compId = IntArray(totalPx)
+        val compSizes = ArrayList<Int>(16).apply { add(0) }
+        var nextComp = 1
+        var largestComp = 0
+        var mediumComps = 0
+        val mediumThreshold = max(16, totalPx / 100)
+        for (startIdx in 0 until totalPx) {
+            if (visited[startIdx] || compId[startIdx] != 0) continue
+            val cid = nextComp++
+            var cHead = 0
+            var cTail = 0
+            compId[startIdx] = cid
+            queue[cTail++] = startIdx
+            while (cHead < cTail) {
+                val cur = queue[cHead++]
+                val cx = cur % w
+                val cy = cur / w
+                if (cx > 0) {
+                    val ni = cur - 1
+                    if (!visited[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+                if (cx < w - 1) {
+                    val ni = cur + 1
+                    if (!visited[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+                if (cy > 0) {
+                    val ni = cur - w
+                    if (!visited[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+                if (cy < h - 1) {
+                    val ni = cur + w
+                    if (!visited[ni] && compId[ni] == 0) { compId[ni] = cid; queue[cTail++] = ni }
+                }
+            }
+            compSizes.add(cTail)
+            if (cTail > largestComp) largestComp = cTail
+            if (cTail >= mediumThreshold) mediumComps++
+        }
+
+        val isFragmented = keptFg > 0 && largestComp < (keptFg * 0.55f).toInt() && mediumComps >= 3
+        val keepAll = keptRatio < 0.16f || keptRatio > 0.90f || isFragmented
+        val minKeepSize = max(12, largestComp / 30)
+
+        val out = IntArray(totalPx)
         for (i in out.indices) {
-            if (keepAll || !visited[i]) {
+            val keep = if (keepAll) {
+                true
+            } else {
+                val cid = compId[i]
+                !visited[i] && cid > 0 && compSizes[cid] >= minKeepSize
+            }
+            if (keep) {
                 out[i] = 0xFF000000.toInt() or (pixels[i] and 0x00FFFFFF)
             }
         }
         workBmp.recycle()
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
             setPixels(out, 0, w, 0, 0, w, h)
-        }
+        } to keepAll
     }
 
     /**

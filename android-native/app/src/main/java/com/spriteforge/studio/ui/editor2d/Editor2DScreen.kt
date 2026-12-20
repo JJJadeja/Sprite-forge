@@ -869,6 +869,53 @@ fun Editor2DScreen(
                                     vm.toggleValueCheckGrayscale()
                                 }
                             }
+                            HorizontalDivider(color = Color(0xFF1E293B), thickness = 1.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        toolsGridExpanded = false
+                                        vm.clearActiveFrame()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFBBF24))
+                                    Text(" Clear Layer", fontSize = 10.sp, color = Color(0xFFFBBF24), maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        toolsGridExpanded = false
+                                        showClearWorkConfirm = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFF87171))
+                                    Text(" Clear All", fontSize = 10.sp, color = Color(0xFFF87171), maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        toolsGridExpanded = false
+                                        showDepthSculptDialog = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.ViewInAr, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF38BDF8))
+                                    Text(" To 3D", fontSize = 10.sp, color = Color(0xFF38BDF8), maxLines = 1, softWrap = false)
+                                }
+                            }
                         }
                     }
                 }
@@ -4125,7 +4172,7 @@ fun Editor2DScreen(
                         fontSize = 11.sp,
                         color = Color(0xFF38BDF8)
                     )
-                    if (selectedPhotoConfig.mode != PhotoPixelMode.SKETCH_LINEART) {
+                    if (selectedPhotoConfig.mode != PhotoPixelMode.SKETCH_LINEART && !selectedPhotoConfig.trueColorMode) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -4144,16 +4191,46 @@ fun Editor2DScreen(
                             onValueChange = { selectedPhotoConfig = selectedPhotoConfig.copy(ditherStrength = it) },
                             valueRange = 0f..0.60f
                         )
+                    } else if (selectedPhotoConfig.mode != PhotoPixelMode.SKETCH_LINEART && selectedPhotoConfig.trueColorMode) {
+                        Text(
+                            text = "True Color active — full 24-bit RGB preserves natural skin, iris & eye highlights.",
+                            fontSize = 10.sp,
+                            color = Color(0xFF38BDF8)
+                        )
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        if (selectedPhotoConfig.mode != PhotoPixelMode.SKETCH_LINEART) {
+                            FilterChip(
+                                selected = selectedPhotoConfig.preserveFineDetails,
+                                onClick = {
+                                    selectedPhotoConfig = selectedPhotoConfig.copy(
+                                        preserveFineDetails = !selectedPhotoConfig.preserveFineDetails
+                                    )
+                                },
+                                label = { Text("Fine Detail (Eyes)", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = selectedPhotoConfig.trueColorMode && !selectedPhotoConfig.lockToActivePalette,
+                                onClick = {
+                                    val nextTrueColor = !(selectedPhotoConfig.trueColorMode && !selectedPhotoConfig.lockToActivePalette)
+                                    selectedPhotoConfig = selectedPhotoConfig.copy(
+                                        trueColorMode = nextTrueColor,
+                                        lockToActivePalette = if (nextTrueColor) false else selectedPhotoConfig.lockToActivePalette
+                                    )
+                                },
+                                label = { Text("True Color", fontSize = 10.sp) }
+                            )
+                        }
                         FilterChip(
                             selected = selectedPhotoConfig.lockToActivePalette,
                             onClick = {
+                                val nextLock = !selectedPhotoConfig.lockToActivePalette
                                 selectedPhotoConfig = selectedPhotoConfig.copy(
-                                    lockToActivePalette = !selectedPhotoConfig.lockToActivePalette
+                                    lockToActivePalette = nextLock,
+                                    trueColorMode = if (nextLock) false else selectedPhotoConfig.trueColorMode
                                 )
                             },
                             label = { Text("Lock Active Palette", fontSize = 10.sp) }
@@ -4184,7 +4261,8 @@ fun Editor2DScreen(
                             null to "Canvas (${state.project.width}×${state.project.height})",
                             48 to "48×48",
                             64 to "64×64 (Detail)",
-                            96 to "96×96 (HD)"
+                            96 to "96×96 (HD)",
+                            128 to "128×128 (Ultra)"
                         )
                         sizeOptions.forEach { (sizeVal, sizeLabel) ->
                             FilterChip(
@@ -4198,9 +4276,9 @@ fun Editor2DScreen(
                     val resolvedOutH = photoTargetSize ?: state.project.height
                     Text(
                         text = if (photoTargetSize != null && (resolvedOutW != state.project.width || resolvedOutH != state.project.height)) {
-                            "Resizes canvas to ${resolvedOutW}×${resolvedOutH}px and outputs crisp true-color pixel art (Undoable)."
+                            "Resizes canvas to ${resolvedOutW}×${resolvedOutH}px. Tip: 96×96 or 128×128 + Fine Detail + True Color keeps eyes sharpest."
                         } else {
-                            "Outputs crisp ${resolvedOutW}×${resolvedOutH}px directly onto the active layer (Undoable)."
+                            "Outputs crisp ${resolvedOutW}×${resolvedOutH}px onto active layer. Tip: 96×96 or 128×128 + Fine Detail keeps eyes sharpest."
                         },
                         fontSize = 10.sp,
                         color = Color(0xFF94A3B8)

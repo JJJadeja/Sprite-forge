@@ -92,7 +92,12 @@ object VisionSpritePipeline {
                                 oriented, prefs.smartCutoutEnabled
                             ).bitmap
                             val res = withContext(Dispatchers.Default) {
-                                PhotoToPixelEngine.convertBitmapToPixelArt(fg, activePalette, config)
+                                PhotoToPixelEngine.convertBitmapToPixelArt(
+                                    source = fg,
+                                    activePalette = activePalette,
+                                    config = config,
+                                    skipBackgroundStrip = true
+                                )
                             }
                             fg.recycle()
                             Vision2DSpriteOutcome(res, serverResp.label)
@@ -125,7 +130,12 @@ object VisionSpritePipeline {
                             maskH = cutoutMask.second.second
                         )
                         val res = withContext(Dispatchers.Default) {
-                            PhotoToPixelEngine.convertBitmapToPixelArt(maskedBmp, activePalette, config)
+                            PhotoToPixelEngine.convertBitmapToPixelArt(
+                                source = maskedBmp,
+                                activePalette = activePalette,
+                                config = config,
+                                skipBackgroundStrip = true
+                            )
                         }
                         maskedBmp.recycle()
                         Vision2DSpriteOutcome(res, "Custom Local (${prefs.customCutoutModelName.ifBlank { "Cutout" }})")
@@ -302,10 +312,20 @@ object VisionSpritePipeline {
     ): Vision2DSpriteOutcome {
         val cutout = ForegroundSubjectEngine.isolateForeground(oriented, prefs.smartCutoutEnabled)
         val res = withContext(Dispatchers.Default) {
-            val primary = PhotoToPixelEngine.convertBitmapToPixelArt(cutout.bitmap, activePalette, config)
+            val primary = PhotoToPixelEngine.convertBitmapToPixelArt(
+                source = cutout.bitmap,
+                activePalette = activePalette,
+                config = config,
+                skipBackgroundStrip = true
+            )
             val solidCount = primary.pixels.count { android.graphics.Color.alpha(it) >= 128 }
             if (solidCount < kotlin.math.max(8, (primary.width * primary.height) / 50)) {
-                PhotoToPixelEngine.convertBitmapToPixelArt(oriented, activePalette, config)
+                PhotoToPixelEngine.convertBitmapToPixelArt(
+                    source = oriented,
+                    activePalette = activePalette,
+                    config = config,
+                    skipBackgroundStrip = true
+                )
             } else {
                 primary
             }
@@ -330,10 +350,13 @@ object VisionSpritePipeline {
                     mode = PhotoPixelMode.PHOTO_SPRITE,
                     targetWidth = grid,
                     targetHeight = grid,
-                    ditherStrength = 0.08f,
+                    ditherStrength = 0.0f,
                     lockToActivePalette = sculptConfig.lockToActivePalette,
-                    addChromaticOutline = false
-                )
+                    addChromaticOutline = false,
+                    preserveFineDetails = true,
+                    trueColorMode = !sculptConfig.lockToActivePalette
+                ),
+                skipBackgroundStrip = true
             )
             if (sculptConfig.profile == DepthSculptProfile.BEVEL_CREST ||
                 sculptConfig.profile == DepthSculptProfile.FLAT_SLAB
@@ -443,7 +466,7 @@ object VisionSpritePipeline {
         val palette = if (config.lockToActivePalette && activePalette.isNotEmpty()) {
             activePalette
         } else {
-            MedianCutQuantizer.extractPalette(rawGridBitmap, 24).ifEmpty { activePalette }
+            MedianCutQuantizer.extractPalette(rawGridBitmap, 32, preserveExtremes = true).ifEmpty { activePalette }
         }
 
         val voxelMap = LinkedHashMap<Triple<Int, Int, Int>, VoxelBlock>(drawW * drawH * 3)
