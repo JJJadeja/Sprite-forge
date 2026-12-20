@@ -44,6 +44,13 @@ enum class CustomServerFormat(val label: String) {
 }
 
 @Serializable
+enum class ModelInputNorm(val label: String) {
+    IMAGENET("ImageNet"),
+    RMBG_CENTERED("[-0.5..0.5]"),
+    UNIT_01("[0..1]")
+}
+
+@Serializable
 enum class StylusButtonAction(val label: String) {
     ERASE("Temp Erase"),
     EYEDROPPER("Color Pick"),
@@ -70,8 +77,12 @@ data class StudioPreferences(
     val smartCutoutEnabled: Boolean = true,
     val customCutoutModelPath: String = "",
     val customCutoutModelName: String = "",
+    val customCutoutModelStatus: String = "",
     val customDepthModelPath: String = "",
     val customDepthModelName: String = "",
+    val customDepthModelStatus: String = "",
+    val customModelInputNorm: ModelInputNorm = ModelInputNorm.IMAGENET,
+    val invertCustomDepth: Boolean = false,
     val customServerUrl: String = "",
     val customServerApiKey: String = "",
     val customServerHeaderName: String = "Authorization",

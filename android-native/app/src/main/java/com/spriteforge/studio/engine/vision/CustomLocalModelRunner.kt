@@ -1,5 +1,6 @@
 package com.spriteforge.studio.engine.vision
 
+import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -9,12 +10,14 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.spriteforge.studio.data.local.ModelInputNorm
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -25,19 +28,36 @@ enum class CustomModelSlot(val filePrefix: String, val label: String) {
     DEPTH("depth", "Depth Model")
 }
 
+data class ModelValidationReport(
+    val isCompatible: Boolean,
+    val hasWarning: Boolean,
+    val summary: String
+)
+
 data class ImportedModelInfo(
     val savedPath: String,
     val displayName: String,
-    val sizeMb: Double
+    val sizeMb: Double,
+    val validation: ModelValidationReport
+)
+
+data class CustomModelInferenceOutcome(
+    val map: FloatArray?,
+    val width: Int,
+    val height: Int,
+    val warningOrReason: String = "",
+    val elapsedMs: Long = 0L
 )
 
 /**
  * Executes user-supplied .onnx (ONNX Runtime) or .tflite (LiteRT) image-to-mask /
- * image-to-depth models stored locally on device, guarded by DeviceCapabilityGuard.
+ * image-to-depth models stored locally on device, guarded by DeviceCapabilityGuard,
+ * full Throwable catching, busy-run locking, and upfront compatibility validation.
  */
 object CustomLocalModelRunner {
 
     private const val MODEL_DIR = "custom_models"
+    private val inferenceBusy = AtomicBoolean(false)
 
     fun importModelFromUri(
         context: Context,
@@ -55,7 +75,6 @@ object CustomLocalModelRunner {
         }
 
         val dir = File(context.filesDir, MODEL_DIR).apply { mkdirs() }
-        // Remove previous model in the same slot to prevent disk buildup
         dir.listFiles()?.forEach { f ->
             if (f.name.startsWith("${slot.filePrefix}_")) {
                 f.delete()
@@ -71,22 +90,204 @@ object CustomLocalModelRunner {
 
         val sizeMb = destFile.length().toDouble() / (1024.0 * 1024.0)
         val cap = DeviceCapabilityGuard.inspect(context)
-        if (!cap.canSafelyRunModelMb(sizeMb)) {
-            // Keep warning clear; delete oversized file on low-RAM 32-bit devices to protect stability
-            if (!cap.is64Bit) {
-                destFile.delete()
-                error(
-                    "Model '${rawName}' (${"%.1f".format(sizeMb)} MB) exceeds safe 32-bit limit " +
-                        "(${cap.maxSafeLocalModelMb} MB). Use Standard Offline or Custom Server."
-                )
-            }
+        if (!cap.canSafelyRunModelMb(sizeMb) && !cap.is64Bit) {
+            destFile.delete()
+            error(
+                "Model '$rawName' (${"%.1f".format(sizeMb)} MB) exceeds safe 32-bit limit " +
+                    "(${cap.maxSafeLocalModelMb} MB). Use Standard Offline or a smaller model."
+            )
         }
 
+        val report = inspectModelFile(context, destFile.absolutePath, slot)
         return ImportedModelInfo(
             savedPath = destFile.absolutePath,
             displayName = rawName,
-            sizeMb = sizeMb
+            sizeMb = sizeMb,
+            validation = report
         )
+    }
+
+    /**
+     * Quickly validates an imported .onnx / .tflite file without running a heavy forward pass
+     * so users immediately see whether it will work cleanly, run with a warning, or fall back.
+     */
+    fun inspectModelFile(
+        context: Context,
+        modelPath: String,
+        slot: CustomModelSlot
+    ): ModelValidationReport {
+        if (modelPath.isBlank()) {
+            return ModelValidationReport(false, false, "")
+        }
+        val file = File(modelPath)
+        if (!file.exists() || !file.canRead()) {
+            return ModelValidationReport(false, true, "✗ File missing — pick model again")
+        }
+        val sizeMb = file.length().toDouble() / (1024.0 * 1024.0)
+        if (sizeMb < 0.01) {
+            return ModelValidationReport(false, true, "✗ File is empty or corrupted")
+        }
+
+        val cap = DeviceCapabilityGuard.inspect(context)
+        val sizeWarning = !cap.canSafelyRunModelMb(sizeMb)
+        val lower = file.name.lowercase()
+        val sizeLabel = "${"%.1f".format(sizeMb)} MB"
+
+        return try {
+            val baseReport = when {
+                lower.endsWith(".onnx") -> inspectOnnxMetadata(file, slot, cap, sizeLabel)
+                lower.endsWith(".tflite") || lower.endsWith(".litert") -> inspectLiteRtMetadata(file, cap, sizeLabel)
+                else -> ModelValidationReport(false, true, "✗ Unsupported format — use .onnx or .tflite")
+            }
+            if (baseReport.isCompatible && sizeWarning) {
+                ModelValidationReport(
+                    isCompatible = true,
+                    hasWarning = true,
+                    summary = baseReport.summary.replaceFirst("✓ Ready", "⚠ Large (${cap.maxSafeLocalModelMb} MB rec.)")
+                )
+            } else {
+                baseReport
+            }
+        } catch (t: Throwable) {
+            val shortMsg = (t.message ?: t::class.java.simpleName).take(72)
+            ModelValidationReport(
+                isCompatible = false,
+                hasWarning = true,
+                summary = "✗ Cannot load model ($shortMsg) — will use Standard Offline"
+            )
+        }
+    }
+
+    private fun inspectOnnxMetadata(
+        file: File,
+        slot: CustomModelSlot,
+        cap: DeviceVisionCapability,
+        sizeLabel: String
+    ): ModelValidationReport {
+        val env = OrtEnvironment.getEnvironment()
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(safeThreadCount(cap))
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+        }
+        return opts.use { sessionOpts ->
+            env.createSession(file.absolutePath, sessionOpts).use { session ->
+                val inEntry = session.inputInfo.entries.firstOrNull()
+                    ?: return ModelValidationReport(false, true, "✗ ONNX has no input tensor")
+                val inInfo = inEntry.value.info as? TensorInfo
+                    ?: return ModelValidationReport(false, true, "✗ ONNX input is not a tensor")
+                if (inInfo.type != OnnxJavaType.FLOAT) {
+                    return ModelValidationReport(
+                        false,
+                        true,
+                        "✗ Unsupported ONNX input (${inInfo.type}) — export FLOAT32 input (INT8 weights OK)"
+                    )
+                }
+                val shape = inInfo.shape
+                if (shape.size != 4) {
+                    return ModelValidationReport(
+                        false,
+                        true,
+                        "✗ Unsupported input rank ${shape.size}D — expected 4D image tensor"
+                    )
+                }
+                val isNhwc = shape[3] == 3L
+                val isNchw = shape[1] == 3L
+                val rawH = (if (isNhwc) shape[1] else shape[2])
+                val rawW = (if (isNhwc) shape[2] else shape[3])
+                if (rawH > 640L || rawW > 640L) {
+                    return ModelValidationReport(
+                        false,
+                        true,
+                        "✗ Input ${rawW}×${rawH} too large for mobile CPU (max 640px)"
+                    )
+                }
+                val outEntry = session.outputInfo.entries.firstOrNull()
+                    ?: return ModelValidationReport(false, true, "✗ ONNX has no output tensor")
+                val outInfo = outEntry.value.info as? TensorInfo
+                    ?: return ModelValidationReport(false, true, "✗ ONNX output is not a tensor")
+                if (outInfo.type != OnnxJavaType.FLOAT) {
+                    return ModelValidationReport(
+                        false,
+                        true,
+                        "✗ Unsupported ONNX output (${outInfo.type}) — expected FLOAT32 mask/depth"
+                    )
+                }
+
+                val layoutLabel = when {
+                    isNchw -> "NCHW"
+                    isNhwc -> "NHWC"
+                    else -> "4D"
+                }
+                val isDynamic = rawH <= 0L || rawW <= 0L
+                val resolvedSize = if (isDynamic) {
+                    val d = defaultDynamicDim(slot == CustomModelSlot.DEPTH, cap)
+                    "${d}×${d} dynamic"
+                } else {
+                    "${rawW}×${rawH}"
+                }
+                val prefix = if (isDynamic || (!isNchw && !isNhwc)) "⚠ Works" else "✓ Ready"
+                ModelValidationReport(
+                    isCompatible = true,
+                    hasWarning = isDynamic || (!isNchw && !isNhwc),
+                    summary = "$prefix · $resolvedSize $layoutLabel FLOAT32 · $sizeLabel"
+                )
+            }
+        }
+    }
+
+    private fun inspectLiteRtMetadata(
+        file: File,
+        cap: DeviceVisionCapability,
+        sizeLabel: String
+    ): ModelValidationReport {
+        val opts = Interpreter.Options().apply {
+            setNumThreads(safeThreadCount(cap))
+        }
+        return Interpreter(file, opts).use { interpreter ->
+            val inTensor = interpreter.getInputTensor(0)
+            val inShape = inTensor.shape()
+            val inType = inTensor.dataType()
+            if (inType != DataType.FLOAT32 && inType != DataType.UINT8 && inType != DataType.INT8) {
+                return ModelValidationReport(
+                    false,
+                    true,
+                    "✗ Unsupported TFLite input ($inType) — expected FLOAT32, UINT8, or INT8"
+                )
+            }
+            if (inShape.size != 4) {
+                return ModelValidationReport(
+                    false,
+                    true,
+                    "✗ Unsupported TFLite input rank ${inShape.size}D — expected 4D image"
+                )
+            }
+            val isNchw = inShape[1] == 3
+            val inH = if (isNchw) inShape[2] else inShape[1]
+            val inW = if (isNchw) inShape[3] else inShape[2]
+            if (inH > 640 || inW > 640) {
+                return ModelValidationReport(
+                    false,
+                    true,
+                    "✗ Input ${inW}×${inH} too large for mobile CPU (max 640px)"
+                )
+            }
+
+            val outTensor = interpreter.getOutputTensor(0)
+            val outType = outTensor.dataType()
+            if (outType != DataType.FLOAT32 && outType != DataType.UINT8 && outType != DataType.INT8) {
+                return ModelValidationReport(
+                    false,
+                    true,
+                    "✗ Unsupported TFLite output ($outType) — expected FLOAT32, UINT8, or INT8"
+                )
+            }
+            val layoutLabel = if (isNchw) "NCHW" else "NHWC"
+            ModelValidationReport(
+                isCompatible = true,
+                hasWarning = false,
+                summary = "✓ Ready · ${inW}×${inH} $layoutLabel $inType→$outType · $sizeLabel"
+            )
+        }
     }
 
     fun deleteModelFile(path: String) {
@@ -98,49 +299,118 @@ object CustomLocalModelRunner {
         context: Context,
         modelPath: String,
         source: Bitmap,
-        isDepthOutput: Boolean
-    ): Pair<FloatArray, Pair<Int, Int>>? {
-        if (modelPath.isBlank()) return null
+        isDepthOutput: Boolean,
+        inputNorm: ModelInputNorm = ModelInputNorm.IMAGENET
+    ): CustomModelInferenceOutcome {
+        if (modelPath.isBlank()) {
+            return CustomModelInferenceOutcome(null, 0, 0, "No model selected")
+        }
         val file = File(modelPath)
-        if (!file.exists() || !file.canRead()) return null
+        if (!file.exists() || !file.canRead()) {
+            return CustomModelInferenceOutcome(null, 0, 0, "Model file missing")
+        }
 
         val cap = DeviceCapabilityGuard.inspect(context)
         val sizeMb = file.length().toDouble() / (1024.0 * 1024.0)
         if (!cap.canSafelyRunModelMb(sizeMb) && !cap.is64Bit) {
-            return null
+            return CustomModelInferenceOutcome(null, 0, 0, "Model too large for 32-bit RAM")
         }
 
-        val lower = file.name.lowercase()
+        if (!inferenceBusy.compareAndSet(false, true)) {
+            return CustomModelInferenceOutcome(null, 0, 0, "Previous model run still busy")
+        }
+
+        val startMs = System.currentTimeMillis()
+        return try {
+            val lower = file.name.lowercase()
+            val result = when {
+                lower.endsWith(".onnx") -> runOnnxSpatialModel(file, source, isDepthOutput, inputNorm, cap)
+                lower.endsWith(".tflite") || lower.endsWith(".litert") -> {
+                    runLiteRtSpatialModel(file, source, isDepthOutput, inputNorm, cap)
+                }
+                else -> CustomModelInferenceOutcome(null, 0, 0, "Unsupported model format")
+            }
+            val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+            result.copy(elapsedMs = elapsed)
+        } catch (oom: OutOfMemoryError) {
+            System.gc()
+            CustomModelInferenceOutcome(null, 0, 0, "Out of memory — try a smaller model")
+        } catch (t: Throwable) {
+            val msg = (t.message ?: t::class.java.simpleName).replace('\n', ' ').take(60)
+            CustomModelInferenceOutcome(null, 0, 0, msg)
+        } finally {
+            inferenceBusy.set(false)
+        }
+    }
+
+    private fun safeThreadCount(cap: DeviceVisionCapability): Int {
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        return if (!cap.is64Bit || cap.totalRamMb < 3500L) {
+            cores.coerceIn(1, 2)
+        } else {
+            cores.coerceIn(2, 4)
+        }
+    }
+
+    private fun defaultDynamicDim(isDepthOutput: Boolean, cap: DeviceVisionCapability): Int {
         return when {
-            lower.endsWith(".onnx") -> runOnnxSpatialModel(file, source, isDepthOutput)
-            lower.endsWith(".tflite") || lower.endsWith(".litert") -> runLiteRtSpatialModel(file, source, isDepthOutput)
-            else -> null
+            // 252 is a clean multiple of 14 (18x14) so ViT depth models (e.g. Depth Anything V2) never crash
+            isDepthOutput -> 252
+            !cap.is64Bit || cap.totalRamMb < 3500L -> 256
+            else -> 320
+        }
+    }
+
+    private fun normalizeChannel(value0to255: Int, channelIdx: Int, norm: ModelInputNorm): Float {
+        val x = value0to255 / 255f
+        return when (norm) {
+            ModelInputNorm.IMAGENET -> when (channelIdx) {
+                0 -> (x - 0.485f) / 0.229f
+                1 -> (x - 0.456f) / 0.224f
+                else -> (x - 0.406f) / 0.225f
+            }
+            ModelInputNorm.RMBG_CENTERED -> x - 0.5f
+            ModelInputNorm.UNIT_01 -> x
         }
     }
 
     private fun runOnnxSpatialModel(
         modelFile: File,
         source: Bitmap,
-        isDepthOutput: Boolean
-    ): Pair<FloatArray, Pair<Int, Int>>? {
+        isDepthOutput: Boolean,
+        inputNorm: ModelInputNorm,
+        cap: DeviceVisionCapability
+    ): CustomModelInferenceOutcome {
         val env = OrtEnvironment.getEnvironment()
         val sessionOptions = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(4)
+            setIntraOpNumThreads(safeThreadCount(cap))
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
         }
         return sessionOptions.use { opts ->
             env.createSession(modelFile.absolutePath, opts).use { session ->
-                val inputEntry = session.inputInfo.entries.firstOrNull() ?: return null
+                val inputEntry = session.inputInfo.entries.firstOrNull()
+                    ?: return CustomModelInferenceOutcome(null, 0, 0, "No input tensor")
                 val inputName = inputEntry.key
-                val tensorInfo = inputEntry.value.info as? TensorInfo ?: return null
-                val rawShape = tensorInfo.shape
+                val tensorInfo = inputEntry.value.info as? TensorInfo
+                    ?: return CustomModelInferenceOutcome(null, 0, 0, "Input is not a tensor")
+                if (tensorInfo.type != OnnxJavaType.FLOAT) {
+                    return CustomModelInferenceOutcome(null, 0, 0, "Input type ${tensorInfo.type} unsupported")
+                }
 
-                // Determine NCHW vs NHWC & target H/W (fall back to 256x256 for dynamic axes)
-                val isNhwc = rawShape.size == 4 && rawShape[3] == 3L
-                val rawH = if (isNhwc) rawShape.getOrNull(1) else rawShape.getOrNull(2)
-                val rawW = if (isNhwc) rawShape.getOrNull(2) else rawShape.getOrNull(3)
-                val inH = (rawH?.toInt() ?: 256).let { if (it in 32..640) it else 256 }
-                val inW = (rawW?.toInt() ?: 256).let { if (it in 32..640) it else 256 }
+                val rawShape = tensorInfo.shape
+                if (rawShape.size != 4) {
+                    return CustomModelInferenceOutcome(null, 0, 0, "Expected 4D input tensor")
+                }
+
+                val isNhwc = rawShape[3] == 3L
+                val rawH = if (isNhwc) rawShape[1] else rawShape[2]
+                val rawW = if (isNhwc) rawShape[2] else rawShape[3]
+                if (rawH > 640L || rawW > 640L) {
+                    return CustomModelInferenceOutcome(null, 0, 0, "Input ${rawW}×${rawH} exceeds 640px")
+                }
+                val dynFallback = defaultDynamicDim(isDepthOutput, cap)
+                val inH = if (rawH in 32L..640L) rawH.toInt() else dynFallback
+                val inW = if (rawW in 32L..640L) rawW.toInt() else dynFallback
 
                 val scaled = Bitmap.createScaledBitmap(source, inW, inH, true)
                 val pixels = IntArray(inW * inH)
@@ -153,25 +423,16 @@ object CustomLocalModelRunner {
                     .order(ByteOrder.nativeOrder())
                 val floatBuf: FloatBuffer = inputByteBuf.asFloatBuffer()
 
-                // ImageNet-friendly [0..1] or centered normalization works broadly across vision models
                 if (isNhwc) {
-                    for (i in 0 until inW * inH) {
-                        val c = pixels[i]
-                        floatBuf.put((Color.red(c) / 255f - 0.485f) / 0.229f)
-                        floatBuf.put((Color.green(c) / 255f - 0.456f) / 0.224f)
-                        floatBuf.put((Color.blue(c) / 255f - 0.406f) / 0.225f)
+                    for (c in pixels) {
+                        floatBuf.put(normalizeChannel(Color.red(c), 0, inputNorm))
+                        floatBuf.put(normalizeChannel(Color.green(c), 1, inputNorm))
+                        floatBuf.put(normalizeChannel(Color.blue(c), 2, inputNorm))
                     }
                 } else {
-                    val planeSize = inW * inH
-                    for (i in 0 until planeSize) {
-                        floatBuf.put((Color.red(pixels[i]) / 255f - 0.485f) / 0.229f)
-                    }
-                    for (i in 0 until planeSize) {
-                        floatBuf.put((Color.green(pixels[i]) / 255f - 0.456f) / 0.224f)
-                    }
-                    for (i in 0 until planeSize) {
-                        floatBuf.put((Color.blue(pixels[i]) / 255f - 0.406f) / 0.225f)
-                    }
+                    for (c in pixels) floatBuf.put(normalizeChannel(Color.red(c), 0, inputNorm))
+                    for (c in pixels) floatBuf.put(normalizeChannel(Color.green(c), 1, inputNorm))
+                    for (c in pixels) floatBuf.put(normalizeChannel(Color.blue(c), 2, inputNorm))
                 }
                 floatBuf.rewind()
 
@@ -183,16 +444,22 @@ object CustomLocalModelRunner {
 
                 OnnxTensor.createTensor(env, floatBuf, tensorShape).use { inputTensor ->
                     session.run(mapOf(inputName to inputTensor)).use { outputs ->
-                        val outTensor = outputs.get(0) as? OnnxTensor ?: return null
+                        val outTensor = outputs.get(0) as? OnnxTensor
+                            ?: return CustomModelInferenceOutcome(null, 0, 0, "Output is not a tensor")
                         val outShape = outTensor.info.shape
-                        val outBuf = outTensor.floatBuffer ?: return null
+                        val outBuf = outTensor.floatBuffer
+                            ?: return CustomModelInferenceOutcome(null, 0, 0, "Output is not FLOAT32")
                         val rawOut = FloatArray(outBuf.remaining())
                         outBuf.get(rawOut)
 
                         val layout = inferOutputLayout(outShape, rawOut.size, inH, inW)
                         val extracted = collapseToSingleChannel(rawOut, layout, isDepthOutput)
-                        val normalized = normalizeSpatialValues(extracted, isDepthOutput)
-                        normalized to (layout.width to layout.height)
+                        val (normalized, valid) = normalizeSpatialValuesChecked(extracted, isDepthOutput)
+                        if (!valid) {
+                            CustomModelInferenceOutcome(null, 0, 0, "Model returned blank/constant output")
+                        } else {
+                            CustomModelInferenceOutcome(normalized, layout.width, layout.height)
+                        }
                     }
                 }
             }
@@ -202,21 +469,29 @@ object CustomLocalModelRunner {
     private fun runLiteRtSpatialModel(
         modelFile: File,
         source: Bitmap,
-        isDepthOutput: Boolean
-    ): Pair<FloatArray, Pair<Int, Int>>? {
+        isDepthOutput: Boolean,
+        inputNorm: ModelInputNorm,
+        cap: DeviceVisionCapability
+    ): CustomModelInferenceOutcome {
         val options = Interpreter.Options().apply {
-            setNumThreads(4)
+            setNumThreads(safeThreadCount(cap))
         }
         return Interpreter(modelFile, options).use { interpreter ->
             val inTensor = interpreter.getInputTensor(0)
             val inShape = inTensor.shape()
             val inType = inTensor.dataType()
+            if (inShape.size != 4) {
+                return CustomModelInferenceOutcome(null, 0, 0, "Expected 4D TFLite input")
+            }
 
-            val isNchw = inShape.size == 4 && inShape[1] == 3
-            val inH = (if (isNchw) inShape.getOrNull(2) else inShape.getOrNull(1))
-                ?.let { if (it in 32..640) it else 256 } ?: 256
-            val inW = (if (isNchw) inShape.getOrNull(3) else inShape.getOrNull(2))
-                ?.let { if (it in 32..640) it else 256 } ?: 256
+            val isNchw = inShape[1] == 3
+            val rawH = if (isNchw) inShape[2] else inShape[1]
+            val rawW = if (isNchw) inShape[3] else inShape[2]
+            if (rawH > 640 || rawW > 640) {
+                return CustomModelInferenceOutcome(null, 0, 0, "Input ${rawW}×${rawH} exceeds 640px")
+            }
+            val inH = if (rawH in 32..640) rawH else 256
+            val inW = if (rawW in 32..640) rawW else 256
 
             val scaled = Bitmap.createScaledBitmap(source, inW, inH, true)
             val pixels = IntArray(inW * inH)
@@ -224,8 +499,12 @@ object CustomLocalModelRunner {
             if (scaled !== source) scaled.recycle()
 
             val elemCount = 3 * inW * inH
-            val inputBuffer = if (inType == DataType.UINT8) {
-                ByteBuffer.allocateDirect(elemCount).order(ByteOrder.nativeOrder()).apply {
+            val inQuant = inTensor.quantizationParams()
+            val inScale = if (inQuant.scale > 0f) inQuant.scale else 1f
+            val inZero = inQuant.zeroPoint
+
+            val inputBuffer = when (inType) {
+                DataType.UINT8 -> ByteBuffer.allocateDirect(elemCount).order(ByteOrder.nativeOrder()).apply {
                     if (isNchw) {
                         for (c in pixels) put(Color.red(c).toByte())
                         for (c in pixels) put(Color.green(c).toByte())
@@ -239,29 +518,54 @@ object CustomLocalModelRunner {
                     }
                     rewind()
                 }
-            } else {
-                ByteBuffer.allocateDirect(elemCount * 4).order(ByteOrder.nativeOrder()).apply {
-                    val fb = asFloatBuffer()
+                DataType.INT8 -> ByteBuffer.allocateDirect(elemCount).order(ByteOrder.nativeOrder()).apply {
+                    fun quantByte(channelVal: Int, chIdx: Int): Byte {
+                        val f = normalizeChannel(channelVal, chIdx, inputNorm)
+                        return (f / inScale + inZero).roundToInt().coerceIn(-128, 127).toByte()
+                    }
                     if (isNchw) {
-                        for (c in pixels) fb.put((Color.red(c) / 255f - 0.485f) / 0.229f)
-                        for (c in pixels) fb.put((Color.green(c) / 255f - 0.456f) / 0.224f)
-                        for (c in pixels) fb.put((Color.blue(c) / 255f - 0.406f) / 0.225f)
+                        for (c in pixels) put(quantByte(Color.red(c), 0))
+                        for (c in pixels) put(quantByte(Color.green(c), 1))
+                        for (c in pixels) put(quantByte(Color.blue(c), 2))
                     } else {
                         for (c in pixels) {
-                            fb.put((Color.red(c) / 255f - 0.485f) / 0.229f)
-                            fb.put((Color.green(c) / 255f - 0.456f) / 0.224f)
-                            fb.put((Color.blue(c) / 255f - 0.406f) / 0.225f)
+                            put(quantByte(Color.red(c), 0))
+                            put(quantByte(Color.green(c), 1))
+                            put(quantByte(Color.blue(c), 2))
                         }
                     }
                     rewind()
                 }
+                DataType.FLOAT32 -> ByteBuffer.allocateDirect(elemCount * 4).order(ByteOrder.nativeOrder()).apply {
+                    val fb = asFloatBuffer()
+                    if (isNchw) {
+                        for (c in pixels) fb.put(normalizeChannel(Color.red(c), 0, inputNorm))
+                        for (c in pixels) fb.put(normalizeChannel(Color.green(c), 1, inputNorm))
+                        for (c in pixels) fb.put(normalizeChannel(Color.blue(c), 2, inputNorm))
+                    } else {
+                        for (c in pixels) {
+                            fb.put(normalizeChannel(Color.red(c), 0, inputNorm))
+                            fb.put(normalizeChannel(Color.green(c), 1, inputNorm))
+                            fb.put(normalizeChannel(Color.blue(c), 2, inputNorm))
+                        }
+                    }
+                    rewind()
+                }
+                else -> return CustomModelInferenceOutcome(null, 0, 0, "TFLite input $inType unsupported")
             }
 
             val outTensor = interpreter.getOutputTensor(0)
             val outShape = outTensor.shape()
             val outType = outTensor.dataType()
+            val outQuant = outTensor.quantizationParams()
+            val outScale = if (outQuant.scale > 0f) outQuant.scale else 1f
+            val outZero = outQuant.zeroPoint
             val outElements = outShape.fold(1) { acc, dim -> acc * dim.coerceAtLeast(1) }
-            val outBytesPerElem = if (outType == DataType.UINT8) 1 else 4
+            val outBytesPerElem = when (outType) {
+                DataType.UINT8, DataType.INT8 -> 1
+                DataType.FLOAT32 -> 4
+                else -> return CustomModelInferenceOutcome(null, 0, 0, "TFLite output $outType unsupported")
+            }
             val outputBuffer = ByteBuffer
                 .allocateDirect(outElements * outBytesPerElem)
                 .order(ByteOrder.nativeOrder())
@@ -270,19 +574,31 @@ object CustomLocalModelRunner {
             outputBuffer.rewind()
 
             val rawOut = FloatArray(outElements)
-            if (outType == DataType.UINT8) {
-                for (i in 0 until outElements) {
-                    rawOut[i] = (outputBuffer.get().toInt() and 0xFF) / 255f
+            when (outType) {
+                DataType.UINT8 -> {
+                    for (i in 0 until outElements) {
+                        val u = outputBuffer.get().toInt() and 0xFF
+                        rawOut[i] = if (outQuant.scale > 0f) (u - outZero) * outScale else u / 255f
+                    }
                 }
-            } else {
-                outputBuffer.asFloatBuffer().get(rawOut)
+                DataType.INT8 -> {
+                    for (i in 0 until outElements) {
+                        val s = outputBuffer.get().toInt()
+                        rawOut[i] = (s - outZero) * outScale
+                    }
+                }
+                else -> outputBuffer.asFloatBuffer().get(rawOut)
             }
 
             val longShape = outShape.map { it.toLong() }.toLongArray()
             val layout = inferOutputLayout(longShape, rawOut.size, inH, inW)
             val extracted = collapseToSingleChannel(rawOut, layout, isDepthOutput)
-            val normalized = normalizeSpatialValues(extracted, isDepthOutput)
-            normalized to (layout.width to layout.height)
+            val (normalized, valid) = normalizeSpatialValuesChecked(extracted, isDepthOutput)
+            if (!valid) {
+                CustomModelInferenceOutcome(null, 0, 0, "Model returned blank/constant output")
+            } else {
+                CustomModelInferenceOutcome(normalized, layout.width, layout.height)
+            }
         }
     }
 
@@ -304,7 +620,6 @@ object CustomLocalModelRunner {
                 val d1 = shape[1].toInt().coerceAtLeast(1)
                 val d2 = shape[2].toInt().coerceAtLeast(1)
                 val d3 = shape[3].toInt().coerceAtLeast(1)
-                // [N, C, H, W] vs [N, H, W, C]
                 if (d1 <= 32 && d2 > 16 && d3 > 16 && d3 > d1) {
                     SpatialOutputLayout(height = d2, width = d3, channels = d1, isNchw = true)
                 } else {
@@ -360,7 +675,6 @@ object CustomLocalModelRunner {
         }
 
         if (channels == 2) {
-            // Standard 2-class cutout [background, foreground]: compute softmax foreground prob
             for (i in 0 until spatial) {
                 val bg = readCh(i, 0)
                 val fg = readCh(i, 1)
@@ -372,7 +686,6 @@ object CustomLocalModelRunner {
             return out
         }
 
-        // Multi-class segmentation [background=0, class1..N]: foreground = 1 - P(background)
         for (i in 0 until spatial) {
             var maxLogit = -Float.MAX_VALUE
             for (c in 0 until channels) {
@@ -392,31 +705,37 @@ object CustomLocalModelRunner {
         return out
     }
 
-    private fun normalizeSpatialValues(values: FloatArray, isDepth: Boolean): FloatArray {
-        if (values.isEmpty()) return values
+    private fun normalizeSpatialValuesChecked(values: FloatArray, isDepth: Boolean): Pair<FloatArray, Boolean> {
+        if (values.isEmpty()) return values to false
         var minV = Float.MAX_VALUE
         var maxV = -Float.MAX_VALUE
+        var finiteCount = 0
         for (v in values) {
             if (v.isFinite()) {
                 if (v < minV) minV = v
                 if (v > maxV) maxV = v
+                finiteCount++
             }
+        }
+        if (finiteCount == 0 || (maxV - minV) < 1e-4f) {
+            return FloatArray(values.size) to false
         }
         val out = FloatArray(values.size)
         val needsSigmoid = !isDepth && (minV < -0.2f || maxV > 1.2f)
         if (needsSigmoid) {
             for (i in values.indices) {
-                val x = values[i].coerceIn(-12f, 12f)
+                val raw = if (values[i].isFinite()) values[i] else minV
+                val x = raw.coerceIn(-12f, 12f)
                 out[i] = (1f / (1f + exp(-x)))
             }
-            return out
+            return out to true
         }
         val span = (maxV - minV).coerceAtLeast(1e-5f)
         for (i in values.indices) {
             val v = if (values[i].isFinite()) values[i] else minV
             out[i] = ((v - minV) / span).coerceIn(0f, 1f)
         }
-        return out
+        return out to true
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? {

@@ -16,6 +16,7 @@ import com.spriteforge.studio.engine.model3d.DepthSculptProfile
 import com.spriteforge.studio.engine.model3d.PixelToVoxelSculptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -115,20 +116,27 @@ object VisionSpritePipeline {
                 }
 
                 VisionPipelineMode.CUSTOM_LOCAL_MODEL -> {
-                    val cutoutMask = withContext(Dispatchers.Default) {
-                        CustomLocalModelRunner.runSpatialMapInference(
-                            context = context,
-                            modelPath = prefs.customCutoutModelPath,
-                            source = oriented,
-                            isDepthOutput = false
-                        )
+                    val cutoutOutcome = if (prefs.customCutoutModelPath.isBlank()) {
+                        CustomModelInferenceOutcome(null, 0, 0, "No cutout model selected")
+                    } else {
+                        withTimeoutOrNull(12_000L) {
+                            withContext(Dispatchers.Default) {
+                                CustomLocalModelRunner.runSpatialMapInference(
+                                    context = context,
+                                    modelPath = prefs.customCutoutModelPath,
+                                    source = oriented,
+                                    isDepthOutput = false,
+                                    inputNorm = prefs.customModelInputNorm
+                                )
+                            }
+                        } ?: CustomModelInferenceOutcome(null, 0, 0, "Timed out (>12s)")
                     }
-                    if (cutoutMask != null) {
+                    if (cutoutOutcome.map != null) {
                         val maskedBmp = ForegroundSubjectEngine.applyMaskToBitmap(
                             source = oriented,
-                            mask = cutoutMask.first,
-                            maskW = cutoutMask.second.first,
-                            maskH = cutoutMask.second.second
+                            mask = cutoutOutcome.map,
+                            maskW = cutoutOutcome.width,
+                            maskH = cutoutOutcome.height
                         )
                         val res = withContext(Dispatchers.Default) {
                             PhotoToPixelEngine.convertBitmapToPixelArt(
@@ -139,15 +147,12 @@ object VisionSpritePipeline {
                             )
                         }
                         maskedBmp.recycle()
-                        Vision2DSpriteOutcome(res, "Custom Local (${prefs.customCutoutModelName.ifBlank { "Cutout" }})")
+                        val shortName = prefs.customCutoutModelName.substringBefore(" (").ifBlank { "Cutout" }
+                        Vision2DSpriteOutcome(res, "Custom Local ($shortName · ${cutoutOutcome.elapsedMs}ms)")
                     } else {
                         val fallback = runStandardOffline2D(oriented, activePalette, config, prefs)
-                        val reason = if (prefs.customCutoutModelPath.isBlank()) {
-                            "No custom cutout model loaded"
-                        } else {
-                            "Model incompatible; used Standard Offline"
-                        }
-                        Vision2DSpriteOutcome(fallback.result, "${fallback.engineLabel} · $reason")
+                        val reason = cutoutOutcome.warningOrReason.ifBlank { "Model incompatible" }
+                        Vision2DSpriteOutcome(fallback.result, "${fallback.engineLabel} · ⚠ Cutout: $reason")
                     }
                 }
 
@@ -235,52 +240,79 @@ object VisionSpritePipeline {
                 }
 
                 VisionPipelineMode.CUSTOM_LOCAL_MODEL -> {
-                    val cutoutMask = withContext(Dispatchers.Default) {
-                        CustomLocalModelRunner.runSpatialMapInference(
-                            context = context,
-                            modelPath = prefs.customCutoutModelPath,
-                            source = oriented,
-                            isDepthOutput = false
-                        )
+                    val cutoutOutcome = if (prefs.customCutoutModelPath.isBlank()) {
+                        CustomModelInferenceOutcome(null, 0, 0, "No cutout model selected")
+                    } else {
+                        withTimeoutOrNull(12_000L) {
+                            withContext(Dispatchers.Default) {
+                                CustomLocalModelRunner.runSpatialMapInference(
+                                    context = context,
+                                    modelPath = prefs.customCutoutModelPath,
+                                    source = oriented,
+                                    isDepthOutput = false,
+                                    inputNorm = prefs.customModelInputNorm
+                                )
+                            }
+                        } ?: CustomModelInferenceOutcome(null, 0, 0, "Timed out (>12s)")
                     }
-                    val fgOutcome = if (cutoutMask != null) {
+                    val fgOutcome = if (cutoutOutcome.map != null) {
                         ForegroundSubjectEngine.applyMaskToBitmap(
                             source = oriented,
-                            mask = cutoutMask.first,
-                            maskW = cutoutMask.second.first,
-                            maskH = cutoutMask.second.second
-                        ) to "Custom Cutout"
+                            mask = cutoutOutcome.map,
+                            maskW = cutoutOutcome.width,
+                            maskH = cutoutOutcome.height
+                        ) to "Custom Cutout (${cutoutOutcome.elapsedMs}ms)"
                     } else {
                         val std = ForegroundSubjectEngine.isolateForeground(oriented, prefs.smartCutoutEnabled)
-                        std.bitmap to std.note
+                        val warn = if (prefs.customCutoutModelPath.isNotBlank()) {
+                            " · ⚠ Cutout: ${cutoutOutcome.warningOrReason.ifBlank { "failed" }}"
+                        } else ""
+                        std.bitmap to "${std.note}$warn"
                     }
 
-                    val depthMask = withContext(Dispatchers.Default) {
-                        CustomLocalModelRunner.runSpatialMapInference(
-                            context = context,
-                            modelPath = prefs.customDepthModelPath,
-                            source = oriented,
-                            isDepthOutput = true
-                        )
+                    val depthOutcome = if (prefs.customDepthModelPath.isBlank()) {
+                        CustomModelInferenceOutcome(null, 0, 0, "No depth model selected")
+                    } else {
+                        withTimeoutOrNull(12_000L) {
+                            withContext(Dispatchers.Default) {
+                                CustomLocalModelRunner.runSpatialMapInference(
+                                    context = context,
+                                    modelPath = prefs.customDepthModelPath,
+                                    source = oriented,
+                                    isDepthOutput = true,
+                                    inputNorm = prefs.customModelInputNorm
+                                )
+                            }
+                        } ?: CustomModelInferenceOutcome(null, 0, 0, "Timed out (>12s)")
                     }
 
-                    val outcome = if (depthMask != null) {
+                    val outcome = if (depthOutcome.map != null) {
+                        val finalDepth = if (prefs.invertCustomDepth) {
+                            FloatArray(depthOutcome.map.size) { idx -> (1f - depthOutcome.map[idx]).coerceIn(0f, 1f) }
+                        } else {
+                            depthOutcome.map
+                        }
+                        val shortName = prefs.customDepthModelName.substringBefore(" (").ifBlank { "Depth" }
+                        val invTag = if (prefs.invertCustomDepth) ", inverted" else ""
                         withContext(Dispatchers.Default) {
                             sculptForegroundWithDepth(
                                 foreground = fgOutcome.first,
-                                depthMap = depthMask.first,
-                                depthW = depthMask.second.first,
-                                depthH = depthMask.second.second,
+                                depthMap = finalDepth,
+                                depthW = depthOutcome.width,
+                                depthH = depthOutcome.height,
                                 activePalette = activePalette,
                                 config = sculptConfig
                             )
                         }.copy(
-                            engineLabel = "Custom Local (${prefs.customDepthModelName.ifBlank { "Depth" }})"
+                            engineLabel = "Custom Local ($shortName · ${depthOutcome.elapsedMs}ms$invTag)"
                         )
                     } else {
                         val heuristic = withContext(Dispatchers.Default) {
                             ForegroundSubjectEngine.estimateHeuristicDepthMap(fgOutcome.first)
                         }
+                        val depthWarn = if (prefs.customDepthModelPath.isNotBlank()) {
+                            " · ⚠ Depth: ${depthOutcome.warningOrReason.ifBlank { "failed" }}"
+                        } else ""
                         withContext(Dispatchers.Default) {
                             sculptForegroundWithDepth(
                                 foreground = fgOutcome.first,
@@ -290,7 +322,7 @@ object VisionSpritePipeline {
                                 activePalette = activePalette,
                                 config = sculptConfig
                             )
-                        }.copy(engineLabel = fgOutcome.second)
+                        }.copy(engineLabel = "${fgOutcome.second}$depthWarn")
                     }
                     fgOutcome.first.recycle()
                     outcome

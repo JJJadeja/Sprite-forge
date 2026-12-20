@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,9 +43,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spriteforge.studio.data.local.CustomServerFormat
+import com.spriteforge.studio.data.local.ModelInputNorm
 import com.spriteforge.studio.data.local.StudioPreferences
 import com.spriteforge.studio.data.local.StudioPreferencesStore
 import com.spriteforge.studio.data.local.VisionPipelineMode
@@ -87,16 +90,18 @@ fun VisionSwitchConfigPanel(
                     if (targetSlot == CustomModelSlot.CUTOUT) {
                         cur.copy(
                             customCutoutModelPath = info.savedPath,
-                            customCutoutModelName = "${info.displayName} (${"%.1f".format(info.sizeMb)} MB)"
+                            customCutoutModelName = "${info.displayName} (${"%.1f".format(info.sizeMb)} MB)",
+                            customCutoutModelStatus = info.validation.summary
                         )
                     } else {
                         cur.copy(
                             customDepthModelPath = info.savedPath,
-                            customDepthModelName = "${info.displayName} (${"%.1f".format(info.sizeMb)} MB)"
+                            customDepthModelName = "${info.displayName} (${"%.1f".format(info.sizeMb)} MB)",
+                            customDepthModelStatus = info.validation.summary
                         )
                     }
                 }
-                onFeedback("Loaded ${targetSlot.label}: ${info.displayName}")
+                onFeedback("${targetSlot.label}: ${info.validation.summary}")
             }.onFailure { err ->
                 onFeedback(err.message ?: "Could not load model file")
             }
@@ -211,15 +216,33 @@ fun VisionSwitchConfigPanel(
                 CustomModelSlotRow(
                     slotLabel = "Cutout Model (.onnx / .tflite)",
                     loadedName = prefs.customCutoutModelName,
+                    statusText = prefs.customCutoutModelStatus,
                     onPick = {
                         pendingSlot = CustomModelSlot.CUTOUT
                         modelPickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onTest = {
+                        scope.launch {
+                            val report = withContext(Dispatchers.IO) {
+                                CustomLocalModelRunner.inspectModelFile(
+                                    context, prefs.customCutoutModelPath, CustomModelSlot.CUTOUT
+                                )
+                            }
+                            StudioPreferencesStore.update(context) {
+                                it.copy(customCutoutModelStatus = report.summary)
+                            }
+                            onFeedback("Cutout: ${report.summary}")
+                        }
                     },
                     onClear = {
                         CustomLocalModelRunner.deleteModelFile(prefs.customCutoutModelPath)
                         scope.launch {
                             StudioPreferencesStore.update(context) {
-                                it.copy(customCutoutModelPath = "", customCutoutModelName = "")
+                                it.copy(
+                                    customCutoutModelPath = "",
+                                    customCutoutModelName = "",
+                                    customCutoutModelStatus = ""
+                                )
                             }
                         }
                     }
@@ -228,20 +251,86 @@ fun VisionSwitchConfigPanel(
                     CustomModelSlotRow(
                         slotLabel = "Depth Model (.onnx / .tflite)",
                         loadedName = prefs.customDepthModelName,
+                        statusText = prefs.customDepthModelStatus,
                         onPick = {
                             pendingSlot = CustomModelSlot.DEPTH
                             modelPickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        onTest = {
+                            scope.launch {
+                                val report = withContext(Dispatchers.IO) {
+                                    CustomLocalModelRunner.inspectModelFile(
+                                        context, prefs.customDepthModelPath, CustomModelSlot.DEPTH
+                                    )
+                                }
+                                StudioPreferencesStore.update(context) {
+                                    it.copy(customDepthModelStatus = report.summary)
+                                }
+                                onFeedback("Depth: ${report.summary}")
+                            }
                         },
                         onClear = {
                             CustomLocalModelRunner.deleteModelFile(prefs.customDepthModelPath)
                             scope.launch {
                                 StudioPreferencesStore.update(context) {
-                                    it.copy(customDepthModelPath = "", customDepthModelName = "")
+                                    it.copy(
+                                        customDepthModelPath = "",
+                                        customDepthModelName = "",
+                                        customDepthModelStatus = ""
+                                    )
                                 }
                             }
                         }
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Invert Depth", fontSize = 10.sp, color = Color.White)
+                            Text(
+                                "Turn on if the 3D sculpt pops backward",
+                                fontSize = 9.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                        Switch(
+                            checked = prefs.invertCustomDepth,
+                            onCheckedChange = { inv ->
+                                scope.launch {
+                                    StudioPreferencesStore.update(context) {
+                                        it.copy(invertCustomDepth = inv)
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
+                Text("Input Normalization", fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ModelInputNorm.entries.forEach { norm ->
+                        FilterChip(
+                            selected = prefs.customModelInputNorm == norm,
+                            onClick = {
+                                scope.launch {
+                                    StudioPreferencesStore.update(context) {
+                                        it.copy(customModelInputNorm = norm)
+                                    }
+                                }
+                            },
+                            label = { Text(norm.label, fontSize = 9.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                Text(
+                    text = "ImageNet for U²-Netp / Depth Anything V2 · [-0.5..0.5] for RMBG-1.4 / IS-Net",
+                    fontSize = 8.sp,
+                    color = Color(0xFF64748B)
+                )
             }
 
             VisionPipelineMode.CUSTOM_SERVER -> {
@@ -305,31 +394,57 @@ fun VisionSwitchConfigPanel(
 private fun CustomModelSlotRow(
     slotLabel: String,
     loadedName: String,
+    statusText: String,
     onPick: () -> Unit,
+    onTest: () -> Unit,
     onClear: () -> Unit
 ) {
-    Row(
+    val statusColor = when {
+        statusText.startsWith("✓") -> Color(0xFF34D399)
+        statusText.startsWith("⚠") -> Color(0xFFFBBF24)
+        statusText.startsWith("✗") -> Color(0xFFF87171)
+        else -> Color(0xFF64748B)
+    }
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(slotLabel, fontSize = 10.sp, color = Color(0xFFCBD5E1))
-            Text(
-                text = loadedName.ifBlank { "None selected (uses Standard Offline fallback)" },
-                fontSize = 9.sp,
-                color = if (loadedName.isBlank()) Color(0xFF64748B) else Color(0xFF34D399),
-                maxLines = 1
-            )
-        }
-        OutlinedButton(onClick = onPick) {
-            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(13.dp))
-            Text(" Pick", fontSize = 10.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(slotLabel, fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                Text(
+                    text = loadedName.ifBlank { "None selected (uses Standard Offline fallback)" },
+                    fontSize = 9.sp,
+                    color = if (loadedName.isBlank()) Color(0xFF64748B) else Color(0xFFE2E8F0),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(onClick = onPick) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(13.dp))
+                Text(" Pick", fontSize = 10.sp)
+            }
+            if (loadedName.isNotBlank()) {
+                TextButton(onClick = onTest) {
+                    Text("Test", fontSize = 9.sp, color = Color(0xFF38BDF8))
+                }
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear model", modifier = Modifier.size(15.dp))
+                }
+            }
         }
         if (loadedName.isNotBlank()) {
-            IconButton(onClick = onClear) {
-                Icon(Icons.Default.Close, contentDescription = "Clear model", modifier = Modifier.size(15.dp))
-            }
+            Text(
+                text = statusText.ifBlank { "Loaded — tap Test to verify compatibility" },
+                fontSize = 9.sp,
+                color = statusColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
