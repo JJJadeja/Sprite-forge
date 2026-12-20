@@ -15,6 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -209,7 +210,7 @@ object ForegroundSubjectEngine {
 
         val fgMask = BooleanArray(w * h)
         for (i in cutPixels.indices) {
-            if (Color.alpha(cutPixels[i]) >= 96) {
+            if (Color.alpha(cutPixels[i]) >= 128) {
                 fgMask[i] = true
             }
         }
@@ -305,18 +306,162 @@ object ForegroundSubjectEngine {
         }
 
         val minKeepSize = max(12, largestCompSize / 35)
+        val kept = BooleanArray(w * h)
         val out = IntArray(w * h)
         for (i in out.indices) {
             val cid = compId[i]
             if (cid > 0 && compSizes[cid] >= minKeepSize) {
+                kept[i] = true
                 val c = srcPixels[i]
                 // Recover crisp opaque source pixel colors (no darkened premultiplied edge fringe or holes)
                 out[i] = 0xFF000000.toInt() or (c and 0x00FFFFFF)
             }
         }
+
+        // Step 4: Decontaminate 1-2px outer silhouette fringe where background wall bled into hair/clothes
+        defringeSilhouetteEdges(
+            pixels = out,
+            kept = kept,
+            origCutAlpha = IntArray(w * h) { Color.alpha(cutPixels[it]) },
+            srcPixels = srcPixels,
+            w = w,
+            h = h
+        )
+
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
             setPixels(out, 0, w, 0, 0, w, h)
         }
+    }
+
+    /**
+     * Replaces background-blended 1-2px outer silhouette border pixels (e.g. bright white wall halo
+     * around dark hair or patterned shirts) with the average color of nearby solid interior pixels.
+     * Interior pixels (eyes, teeth, collars) and genuine white clothes against white walls are preserved.
+     */
+    private fun defringeSilhouetteEdges(
+        pixels: IntArray,
+        kept: BooleanArray,
+        origCutAlpha: IntArray,
+        srcPixels: IntArray,
+        w: Int,
+        h: Int
+    ) {
+        val total = w * h
+        val isBoundary1 = BooleanArray(total)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val idx = row + x
+                if (!kept[idx]) continue
+                if (x == 0 || x == w - 1 || y == 0 || y == h - 1 ||
+                    !kept[idx - 1] || !kept[idx + 1] || !kept[idx - w] || !kept[idx + w]
+                ) {
+                    isBoundary1[idx] = true
+                }
+            }
+        }
+
+        // Mark pixels 2px inward from the transparent background for gentle halo check
+        val isBoundary2 = BooleanArray(total)
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                if (!kept[idx] || isBoundary1[idx]) continue
+                if (isBoundary1[idx - 1] || isBoundary1[idx + 1] ||
+                    isBoundary1[idx - w] || isBoundary1[idx + w]
+                ) {
+                    isBoundary2[idx] = true
+                }
+            }
+        }
+
+        val cleaned = pixels.copyOf()
+
+        fun lumaOf(c: Int): Float =
+            0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)
+
+        fun avgNeighborRgb(x: Int, y: Int, radius: Int, requireInterior: Boolean): Int {
+            var sr = 0L
+            var sg = 0L
+            var sb = 0L
+            var cnt = 0
+            for (dy in -radius..radius) {
+                val ny = y + dy
+                if (ny !in 0 until h) continue
+                val nRow = ny * w
+                for (dx in -radius..radius) {
+                    val nx = x + dx
+                    if (nx !in 0 until w) continue
+                    val nIdx = nRow + nx
+                    if (!kept[nIdx]) continue
+                    if (requireInterior && (isBoundary1[nIdx] || isBoundary2[nIdx])) continue
+                    val nc = pixels[nIdx]
+                    sr += Color.red(nc)
+                    sg += Color.green(nc)
+                    sb += Color.blue(nc)
+                    cnt++
+                }
+            }
+            if (cnt == 0) return 0
+            return Color.argb(255, (sr / cnt).toInt(), (sg / cnt).toInt(), (sb / cnt).toInt())
+        }
+
+        fun avgOuterBgLuma(x: Int, y: Int): Float {
+            var sum = 0f
+            var cnt = 0
+            for (dy in -3..3) {
+                val ny = y + dy
+                if (ny !in 0 until h) continue
+                val nRow = ny * w
+                for (dx in -3..3) {
+                    val nx = x + dx
+                    if (nx !in 0 until w) continue
+                    val nIdx = nRow + nx
+                    if (kept[nIdx]) continue
+                    sum += lumaOf(srcPixels[nIdx])
+                    cnt++
+                }
+            }
+            return if (cnt > 0) sum / cnt else -1f
+        }
+
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val idx = row + x
+                val b1 = isBoundary1[idx]
+                val b2 = isBoundary2[idx]
+                if (!b1 && !b2) continue
+
+                val cutA = origCutAlpha[idx]
+                val interiorColor = avgNeighborRgb(x, y, radius = 2, requireInterior = true)
+                    .let { if (it != 0) it else avgNeighborRgb(x, y, radius = 3, requireInterior = true) }
+                if (interiorColor == 0) continue
+
+                // Always decontaminate clearly soft semi-transparent outer mask pixels
+                if (b1 && cutA < 228) {
+                    cleaned[idx] = interiorColor
+                    continue
+                }
+
+                // For 1-2px edge pixels with high alpha, only replace if clearly contaminated by nearby outer background
+                val bgL = avgOuterBgLuma(x, y)
+                if (bgL < 0f) continue
+                val curL = lumaOf(pixels[idx])
+                val intL = lumaOf(interiorColor)
+                val bgToInteriorContrast = abs(bgL - intL)
+                if (bgToInteriorContrast < 42f) continue // Protect genuine white shirt against white wall
+
+                val closerToBg = abs(curL - bgL) + (if (b1) 12f else 20f) < abs(curL - intL)
+                val brightSpike = bgL > intL + 42f && curL > intL + 26f
+                val darkDip = bgL < intL - 42f && curL < intL - 26f
+                if (closerToBg || (b1 && (brightSpike || darkDip))) {
+                    cleaned[idx] = interiorColor
+                }
+            }
+        }
+        System.arraycopy(cleaned, 0, pixels, 0, total)
     }
 
     private fun hardenExistingAlphaCutout(source: Bitmap): Bitmap {

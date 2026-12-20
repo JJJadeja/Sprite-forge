@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 data class Photo3DSculptConfig(
@@ -443,14 +444,35 @@ object VisionSpritePipeline {
 
         val croppedSrc = Bitmap.createBitmap(foreground, minX, minY, cropW, cropH)
         val rawGridBitmap = if (croppedSrc.width == drawW && croppedSrc.height == drawH) {
-            croppedSrc.copy(Bitmap.Config.ARGB_8888, false).also {
+            croppedSrc.copy(Bitmap.Config.ARGB_8888, true).also {
                 if (croppedSrc !== foreground) croppedSrc.recycle()
             }
         } else {
-            Bitmap.createScaledBitmap(croppedSrc, drawW, drawH, true).also {
-                if (croppedSrc !== foreground && it !== croppedSrc) croppedSrc.recycle()
+            val scaled = Bitmap.createScaledBitmap(croppedSrc, drawW, drawH, true)
+            val mutable = if (scaled.isMutable) {
+                scaled
+            } else {
+                scaled.copy(Bitmap.Config.ARGB_8888, true).also {
+                    if (scaled !== croppedSrc && scaled !== foreground) scaled.recycle()
+                }
             }
+            if (croppedSrc !== foreground && croppedSrc !== mutable) {
+                croppedSrc.recycle()
+            }
+            mutable
         }
+
+        // Gently lift shadow/midtone brightness & vibrancy so 3D directional shading matches the crisp 2D sprite
+        val liftPixels = IntArray(drawW * drawH)
+        rawGridBitmap.getPixels(liftPixels, 0, drawW, 0, 0, drawW, drawH)
+        val hsvBuf = FloatArray(3)
+        for (i in liftPixels.indices) {
+            val c = liftPixels[i]
+            if (Color.alpha(c) < 40) continue
+            liftPixels[i] = liftVoxelColorForLighting(c, hsvBuf)
+        }
+        rawGridBitmap.setPixels(liftPixels, 0, drawW, 0, 0, drawW, drawH)
+
         val sampledDepth = FloatArray(drawW * drawH)
 
         for (dy in 0 until drawH) {
@@ -515,6 +537,19 @@ object VisionSpritePipeline {
         )
     }
 
+    /**
+     * Lifts dark/midtone brightness slightly and preserves natural vibrance so 3D photo sculpts
+     * do not appear dark or muddy under directional voxel face lighting.
+     */
+    private fun liftVoxelColorForLighting(argb: Int, hsvBuf: FloatArray): Int {
+        Color.colorToHSV(argb, hsvBuf)
+        val v = hsvBuf[2].coerceIn(0f, 1f)
+        val liftedV = (v.pow(0.82f) + 0.045f * (1f - v * 0.55f)).coerceIn(0.05f, 0.98f)
+        hsvBuf[1] = (hsvBuf[1] * 1.12f).coerceIn(0f, 1f)
+        hsvBuf[2] = liftedV
+        return Color.HSVToColor(Color.alpha(argb), hsvBuf)
+    }
+
     private fun nearestPaletteColor(argb: Int, palette: List<Int>): Int {
         val r = Color.red(argb)
         val g = Color.green(argb)
@@ -525,7 +560,7 @@ object VisionSpritePipeline {
             val dr = Color.red(p) - r
             val dg = Color.green(p) - g
             val db = Color.blue(p) - b
-            val dist = dr * dr + dg * dg + db * db
+            val dist = 3 * dr * dr + 4 * dg * dg + 2 * db * db
             if (dist < bestDist) {
                 bestDist = dist
                 best = p

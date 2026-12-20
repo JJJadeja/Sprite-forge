@@ -298,13 +298,17 @@ object PhotoToPixelEngine {
                 var minL = 255f
                 var maxL = 0f
                 var cnt = 0
+                var touchesTransparent = false
                 for (dy in -1..1) {
                     for (dx in -1..1) {
                         val nx = x + dx
                         val ny = y + dy
                         if (nx !in 0 until w || ny !in 0 until h) continue
                         val nc = pixels[ny * w + nx]
-                        if (Color.alpha(nc) < 32) continue
+                        if (Color.alpha(nc) < 32) {
+                            touchesTransparent = true
+                            continue
+                        }
                         val nr = Color.red(nc)
                         val ng = Color.green(nc)
                         val nb = Color.blue(nc)
@@ -323,7 +327,9 @@ object PhotoToPixelEngine {
                 val meanL = 0.299f * mr + 0.587f * mg + 0.114f * mb
                 val localRange = (maxL - minL).coerceAtLeast(0f)
 
-                val sharpGain = if (preserveFineDetails) {
+                val sharpGain = if (touchesTransparent) {
+                    0.12f // Avoid amplifying residual cutout border fringes into bright specks
+                } else if (preserveFineDetails) {
                     when {
                         localRange >= 38f -> 0.52f // Eyes, pupils, lashes, brows, whiskers, sharp edges
                         localRange >= 18f -> 0.30f // Facial contours, lips, collar seams
@@ -334,7 +340,7 @@ object PhotoToPixelEngine {
                 }
 
                 // Slight micro-contrast boost for tiny dark eye centers and bright sclera/catchlights
-                val featureBoost = if (preserveFineDetails && localRange >= 32f) {
+                val featureBoost = if (!touchesTransparent && preserveFineDetails && localRange >= 32f) {
                     val deltaL = cLuma - meanL
                     when {
                         deltaL < -14f -> -10f
