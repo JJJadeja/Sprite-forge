@@ -377,38 +377,6 @@ class FontUiViewModel(app: Application) : AndroidViewModel(app) {
         syncHudBridge()
     }
 
-    fun clearAllGlyphs() {
-        val st = _uiState.value
-        val activeCh = st.selectedChar
-        BUILTIN_FONT_CHARS.forEach { ch ->
-            val cur = st.glyphs[ch]
-            if (cur != null && cur.any { it != 0 }) {
-                pushGlyphUndo(ch, cur)
-            }
-        }
-        val cleared = BUILTIN_FONT_CHARS.associateWith { IntArray(64) }
-        _uiState.update {
-            it.copy(
-                glyphs = cleared,
-                canUndoGlyph = !glyphUndoStacks[activeCh].isNullOrEmpty(),
-                fontRevision = it.fontRevision + 1,
-                message = "Cleared all ${BUILTIN_FONT_CHARS.size} font glyphs"
-            )
-        }
-        syncHudBridge()
-    }
-
-    fun clearPanelPixels() {
-        _uiState.update {
-            it.copy(
-                panelPixels = IntArray(it.panelSize * it.panelSize),
-                panelRevision = it.panelRevision + 1,
-                message = "Cleared ${it.panelSize}×${it.panelSize} 9-slice panel"
-            )
-        }
-        syncHudBridge()
-    }
-
     fun renderSelectedGlyphBitmap(): Bitmap {
         val st = _uiState.value
         val glyph = st.glyphs[st.selectedChar] ?: IntArray(64)

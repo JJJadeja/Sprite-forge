@@ -587,23 +587,6 @@ fun Editor2DScreen(
                                     )
                                 }
 
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(Color(0x22EF4444))
-                                        .border(1.dp, Color(0x66EF4444), RoundedCornerShape(7.dp))
-                                        .clickable { showClearWorkConfirm = true }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteSweep,
-                                        contentDescription = "Clear All Work",
-                                        tint = Color(0xFFF87171),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-
                                 IconButton(
                                     onClick = { showPaletteDrawer = !showPaletteDrawer },
                                     modifier = Modifier.size(26.dp)

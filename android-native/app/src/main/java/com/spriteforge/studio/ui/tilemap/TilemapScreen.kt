@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -51,7 +50,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,7 +106,6 @@ fun TilemapScreen(
     val prefs by StudioPreferencesStore.preferences.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var hoverTileCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var showClearMapConfirm by remember { mutableStateOf(false) }
     var showClearMapConfirm by remember { mutableStateOf(false) }
     var hoverTileEraser by remember { mutableStateOf(false) }
 
@@ -756,36 +753,5 @@ internal fun DrawScope.drawTileLayer(
                 }
             }
         }
-    }
-
-    if (showClearMapConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearMapConfirm = false },
-            containerColor = Color(0xFF0F172A),
-            titleContentColor = Color(0xFFF8FAFC),
-            textContentColor = Color(0xFFCBD5E1),
-            title = { Text("Clear entire tilemap?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Text(
-                    "This clears all ground tiles, props, and collision walls on this ${state.gridSize}×${state.gridSize} map.",
-                    fontSize = 12.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearMapConfirm = false
-                        vm.clearMap()
-                    }
-                ) {
-                    Text("Clear All", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearMapConfirm = false }) {
-                    Text("Cancel", fontSize = 12.sp)
-                }
-            }
-        )
     }
 }

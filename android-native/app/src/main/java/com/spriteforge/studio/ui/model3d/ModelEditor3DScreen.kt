@@ -195,7 +195,6 @@ fun ModelEditor3DScreen(
     var hasDetectedStylus by remember { mutableStateOf(false) }
     var lastStylusActivityMs by remember { mutableLongStateOf(0L) }
     var showClearSceneConfirm by remember { mutableStateOf(false) }
-    var showClearSceneConfirm by remember { mutableStateOf(false) }
 
     val glbExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("model/gltf-binary")
@@ -640,32 +639,6 @@ fun ModelEditor3DScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    if (state.voxels.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xCC2A0F14))
-                                .border(1.dp, Color(0x99EF4444), RoundedCornerShape(8.dp))
-                                .clickable { showClearSceneConfirm = true }
-                                .padding(horizontal = 7.dp, vertical = 5.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.DeleteSweep,
-                                contentDescription = "Clear All Voxels",
-                                tint = Color(0xFFF87171),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = " Clear",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFCA5A5),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -2417,37 +2390,6 @@ fun ModelEditor3DScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(if (autoWalkRig) "Apply + Rig" else "Apply 3D", maxLines = 1, softWrap = false)
-                }
-            }
-        )
-    }
-
-    if (showClearSceneConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearSceneConfirm = false },
-            containerColor = Color(0xFF0F172A),
-            titleContentColor = Color(0xFFF8FAFC),
-            textContentColor = Color(0xFFCBD5E1),
-            title = { Text("Clear all voxels?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Text(
-                    "This clears all ${state.voxels.size} voxels from the ${state.gridSize}³ scene. You can undo right after.",
-                    fontSize = 12.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearSceneConfirm = false
-                        vm.clearScene()
-                    }
-                ) {
-                    Text("Clear All", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearSceneConfirm = false }) {
-                    Text("Cancel", fontSize = 12.sp)
                 }
             }
         )
