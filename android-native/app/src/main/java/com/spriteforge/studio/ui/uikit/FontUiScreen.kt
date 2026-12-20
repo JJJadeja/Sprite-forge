@@ -38,11 +38,14 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -53,6 +56,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,6 +106,8 @@ fun FontUiScreen(
     val prefs by StudioPreferencesStore.preferences.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var glyphPickerExpanded by remember { mutableStateOf(false) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
 
     val fontZipExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -135,6 +142,12 @@ fun FontUiScreen(
                         "Panel ${state.panelSize}×${state.panelSize} · Inset ${state.insetMargin}px"
                     },
                     actions = {
+                        StudioHeaderAction(
+                            icon = Icons.Default.DeleteSweep,
+                            contentDescription = "Clear All",
+                            tint = Color(0xFFF87171),
+                            onClick = { showClearAllConfirm = true }
+                        )
                         StudioHeaderAction(
                             icon = Icons.Default.Archive,
                             contentDescription = "Export ZIP",
@@ -776,6 +789,48 @@ fun FontUiScreen(
                 }
             }
         }
+    }
+
+    if (showClearAllConfirm) {
+        val isFontMode = state.subMode == FontUiSubMode.FONT
+        AlertDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            containerColor = Color(0xFF0F172A),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = {
+                Text(
+                    if (isFontMode) "Clear all font glyphs?" else "Clear 9-slice panel?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    if (isFontMode) {
+                        "This clears all ${BUILTIN_FONT_CHARS.size} glyphs in the font editor. You can undo per glyph right after."
+                    } else {
+                        "This clears all pixels in the ${state.panelSize}×${state.panelSize} 9-slice UI panel."
+                    },
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearAllConfirm = false
+                        if (isFontMode) vm.clearAllGlyphs() else vm.clearPanelPixels()
+                    }
+                ) {
+                    Text("Clear All", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllConfirm = false }) {
+                    Text("Cancel", fontSize = 12.sp)
+                }
+            }
+        )
     }
 }
 

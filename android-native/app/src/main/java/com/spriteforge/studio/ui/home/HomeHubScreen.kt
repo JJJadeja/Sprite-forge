@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Title
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,11 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spriteforge.studio.domain.model.VoxelTemplates
+import com.spriteforge.studio.ui.components.AboutLegalDialog
 import com.spriteforge.studio.ui.navigation.StudioHeaderAction
 import com.spriteforge.studio.ui.navigation.StudioModeBar
 import com.spriteforge.studio.ui.navigation.StudioRoutes
 import com.spriteforge.studio.ui.navigation.StudioToastBanner
 import com.spriteforge.studio.ui.navigation.StudioTopHeader
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -78,7 +82,9 @@ fun HomeHubScreen(
 ) {
     val state by vm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
     var showNewSpriteDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.refreshDashboard()
@@ -117,6 +123,11 @@ fun HomeHubScreen(
                     title = "Workspace",
                     subtitle = "${state.projects2D.size} sprites · ${state.models3D.size} voxel models",
                     actions = {
+                        StudioHeaderAction(
+                            icon = Icons.Default.Info,
+                            contentDescription = "About, Privacy & Licenses",
+                            onClick = { showAboutDialog = true }
+                        )
                         StudioHeaderAction(
                             icon = Icons.Default.Refresh,
                             contentDescription = "Refresh Library",
@@ -533,6 +544,15 @@ fun HomeHubScreen(
                 ) {
                     Text("Create & Open")
                 }
+            }
+        )
+    }
+
+    if (showAboutDialog) {
+        AboutLegalDialog(
+            onDismiss = { showAboutDialog = false },
+            onFeedback = { msg ->
+                uiScope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
     }

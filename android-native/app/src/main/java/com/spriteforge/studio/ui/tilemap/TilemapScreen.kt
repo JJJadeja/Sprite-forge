@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -48,6 +51,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -103,6 +108,8 @@ fun TilemapScreen(
     val prefs by StudioPreferencesStore.preferences.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var hoverTileCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var showClearMapConfirm by remember { mutableStateOf(false) }
+    var showClearMapConfirm by remember { mutableStateOf(false) }
     var hoverTileEraser by remember { mutableStateOf(false) }
 
     BackHandler(enabled = state.isPlayTestMode) {
@@ -258,6 +265,19 @@ fun TilemapScreen(
                         onClick = vm::togglePlayTestMode,
                         leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp)) },
                         label = { Text("Play Test", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { showClearMapConfirm = true },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.DeleteSweep,
+                                contentDescription = "Clear All Map",
+                                tint = Color(0xFFF87171),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        },
+                        label = { Text("Clear All", fontSize = 11.sp, color = Color(0xFFF87171)) }
                     )
                 }
             }
@@ -538,8 +558,8 @@ fun TilemapScreen(
                             }
                             FilterChip(
                                 selected = false,
-                                onClick = vm::clearMap,
-                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                onClick = { showClearMapConfirm = true },
+                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFF87171)) },
                                 label = { Text("Clear", fontSize = 11.sp, color = Color(0xFFFCA5A5)) }
                             )
                             FilterChip(
@@ -642,6 +662,37 @@ fun TilemapScreen(
             }
         }
     }
+
+    if (showClearMapConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearMapConfirm = false },
+            containerColor = Color(0xFF0F172A),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Clear entire tilemap?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Text(
+                    "This clears all ground tiles, props, and collision walls on this ${state.gridSize}×${state.gridSize} map.",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearMapConfirm = false
+                        vm.clearMap()
+                    }
+                ) {
+                    Text("Clear All", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearMapConfirm = false }) {
+                    Text("Cancel", fontSize = 12.sp)
+                }
+            }
+        )
+    }
 }
 
 internal fun DrawScope.drawTileLayer(
@@ -705,5 +756,36 @@ internal fun DrawScope.drawTileLayer(
                 }
             }
         }
+    }
+
+    if (showClearMapConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearMapConfirm = false },
+            containerColor = Color(0xFF0F172A),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Clear entire tilemap?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Text(
+                    "This clears all ground tiles, props, and collision walls on this ${state.gridSize}×${state.gridSize} map.",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearMapConfirm = false
+                        vm.clearMap()
+                    }
+                ) {
+                    Text("Clear All", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearMapConfirm = false }) {
+                    Text("Cancel", fontSize = 12.sp)
+                }
+            }
+        )
     }
 }

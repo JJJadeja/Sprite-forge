@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -568,6 +569,40 @@ fun Editor2DScreen(
                                         .clickable(onClick = vm::cycleBrushSize)
                                         .padding(horizontal = 6.dp, vertical = 4.dp)
                                 )
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0x22EF4444))
+                                        .border(1.dp, Color(0x66EF4444), RoundedCornerShape(7.dp))
+                                        .clickable { showClearWorkConfirm = true }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteSweep,
+                                        contentDescription = "Clear All Work",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0x22EF4444))
+                                        .border(1.dp, Color(0x66EF4444), RoundedCornerShape(7.dp))
+                                        .clickable { showClearWorkConfirm = true }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteSweep,
+                                        contentDescription = "Clear All Work",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
 
                                 IconButton(
                                     onClick = { showPaletteDrawer = !showPaletteDrawer },
