@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Exclude studio_prefs.json so optional customServerApiKey never uploads to cloud backup -->
+        <exclude domain="file" path="studio_prefs.json" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Exclude studio_prefs.json from device-to-device transfers -->
+        <exclude domain="file" path="studio_prefs.json" />
+    </device-transfer>
+</data-extraction-rules>

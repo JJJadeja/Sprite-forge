@@ -552,32 +552,25 @@ fun Baker3DScreen(
                                     Text(
                                         text = "No 3D model loaded yet",
                                         color = Color(0xFF94A3B8),
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                    OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }) {
-                                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Text(" Import .GLB / .glTF", fontSize = 11.sp)
-                                    }
+                                    Text(
+                                        text = "Tap GLB below to import a .glb / .gltf model",
+                                        color = Color(0xFF64748B),
+                                        fontSize = 11.sp
+                                    )
                                 } else {
                                     Text(
                                         text = "Model ready · ${state.config.directions}-Dir · ${state.config.pixelSize}px",
-                                        color = Color(0xFF94A3B8),
-                                        fontSize = 11.sp
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                    Button(
-                                        onClick = vm::bakeSpriteSheet,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF0EA5E9),
-                                            contentColor = Color(0xFF020617)
-                                        )
-                                    ) {
-                                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text(" Bake Sprite Sheet", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
                                     Text(
-                                        text = "Bake to unlock Edit 2D & Stage play-test",
+                                        text = "Tap Bake below to unlock Edit 2D & Stage play-test",
                                         color = Color(0xFF64748B),
-                                        fontSize = 10.sp
+                                        fontSize = 11.sp
                                     )
                                 }
                             }

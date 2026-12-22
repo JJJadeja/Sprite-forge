@@ -497,11 +497,13 @@ fun ModelEditor3DScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                Row(
+                FlowRow(
                     modifier = Modifier
-                        .align(if (prefs.leftHandedLayout) Alignment.TopEnd else Alignment.TopStart)
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, if (prefs.leftHandedLayout) Alignment.End else Alignment.Start),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -516,11 +518,11 @@ fun ModelEditor3DScreen(
                                     toolSettingsTarget = state.activeTool
                                 }
                             )
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
                     ) {
                         val toolIcon = voxelToolIcon(state.activeTool)
-                        Icon(toolIcon, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(14.dp))
-                        Text(" ${state.activeTool.label}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Icon(toolIcon, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
+                        Text(" ${state.activeTool.label}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, softWrap = false)
                     }
 
                     Box(
@@ -530,21 +532,21 @@ fun ModelEditor3DScreen(
                             .background(Color(0xCC0F172A))
                             .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                             .clickable { toolSettingsTarget = state.activeTool }
-                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
                             contentDescription = "Tool Settings",
                             tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
 
                     val mirrorLabel = when {
-                        state.symmetryX && state.symmetryZ -> "Mir: XZ"
-                        state.symmetryX -> "Mir: X"
-                        state.symmetryZ -> "Mir: Z"
-                        else -> "Mir: Off"
+                        state.symmetryX && state.symmetryZ -> "XZ"
+                        state.symmetryX -> "X"
+                        state.symmetryZ -> "Z"
+                        else -> "Off"
                     }
                     val mirrorActive = state.symmetryX || state.symmetryZ
                     Row(
@@ -561,7 +563,7 @@ fun ModelEditor3DScreen(
                                     else -> vm.toggleSymmetryZ()
                                 }
                             }
-                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
                     ) {
                         Icon(
                             Icons.Default.Flip,
@@ -569,7 +571,75 @@ fun ModelEditor3DScreen(
                             tint = if (mirrorActive) Color.White else Color(0xFF64748B),
                             modifier = Modifier.size(13.dp)
                         )
-                        Text(" $mirrorLabel", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text(" $mirrorLabel", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, softWrap = false)
+                    }
+
+                    if (state.isCameraTransformed) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCC0F172A))
+                                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .clickable(onClick = vm::resetCameraView)
+                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                        ) {
+                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Reset 3D View", tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
+                            if (state.cameraZoom > 1.05f || state.cameraZoom < 0.95f) {
+                                Text(
+                                    text = " ${String.format(java.util.Locale.US, "%.1f×", state.cameraZoom)}",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC0F172A))
+                            .border(
+                                1.dp,
+                                if (state.isCameraAngleCustom) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF334155),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable(onClick = vm::cycleCameraPreset)
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
+                        Text(
+                            text = " ${if (state.isCameraAngleCustom) "Free" else state.cameraPreset.label}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    if (state.voxels.isNotEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCC2A0F14))
+                                .border(1.dp, Color(0x99EF4444), RoundedCornerShape(8.dp))
+                                .clickable { showClearSceneConfirm = true }
+                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteSweep,
+                                contentDescription = "Clear All Voxels",
+                                tint = Color(0xFFF87171),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
 
                     state.pendingBoxAnchor?.let { anchor ->
@@ -590,15 +660,7 @@ fun ModelEditor3DScreen(
                             )
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier
-                        .align(if (prefs.leftHandedLayout) Alignment.TopStart else Alignment.TopEnd)
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     state.isolatedSliceY?.let { sliceY ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -616,82 +678,6 @@ fun ModelEditor3DScreen(
                                 color = Color(0xFF020617)
                             )
                         }
-                    }
-                    if (state.isCameraTransformed) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xCC0F172A))
-                                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                .clickable(onClick = vm::resetCameraView)
-                                .padding(horizontal = 7.dp, vertical = 5.dp)
-                        ) {
-                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Reset 3D View", tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
-                            val zoomLabel = if (state.cameraZoom > 1.05f || state.cameraZoom < 0.95f) {
-                                " ${String.format(java.util.Locale.US, "%.1f×", state.cameraZoom)}"
-                            } else {
-                                " Reset"
-                            }
-                            Text(
-                                text = zoomLabel,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    if (state.voxels.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xCC2A0F14))
-                                .border(1.dp, Color(0x99EF4444), RoundedCornerShape(8.dp))
-                                .clickable { showClearSceneConfirm = true }
-                                .padding(horizontal = 7.dp, vertical = 5.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.DeleteSweep,
-                                contentDescription = "Clear All Voxels",
-                                tint = Color(0xFFF87171),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = " Clear",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFCA5A5),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xCC0F172A))
-                            .border(
-                                1.dp,
-                                if (state.isCameraAngleCustom) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF334155),
-                                RoundedCornerShape(8.dp)
-                            )
-                            .clickable(onClick = vm::cycleCameraPreset)
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
-                        Text(
-                            text = " ${if (state.isCameraAngleCustom) "Free" else state.cameraPreset.label}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
 

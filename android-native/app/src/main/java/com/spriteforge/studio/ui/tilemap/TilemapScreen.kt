@@ -3,6 +3,9 @@ package com.spriteforge.studio.ui.tilemap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,8 +34,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
@@ -39,6 +44,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -107,6 +113,7 @@ fun TilemapScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var hoverTileCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showClearMapConfirm by remember { mutableStateOf(false) }
+    var mapToolsExpanded by remember { mutableStateOf(false) }
     var hoverTileEraser by remember { mutableStateOf(false) }
 
     BackHandler(enabled = state.isPlayTestMode) {
@@ -216,12 +223,12 @@ fun TilemapScreen(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Active Layer + Visibility Switcher (hidden in Play Test so the game viewport + joystick never scroll off-screen)
+            // Single compact top bar for layers + quick Play Test + Clear All so the map gets maximum screen space
             if (!state.isPlayTestMode) {
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     TileLayerKind.entries.forEach { layer ->
                         val isSelected = state.activeLayer == layer
@@ -230,52 +237,79 @@ fun TilemapScreen(
                             TileLayerKind.PROPS -> state.showProps
                             TileLayerKind.COLLISION -> state.showCollision
                         }
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { vm.selectActiveLayer(layer) },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = "Toggle ${layer.label}",
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clickable { vm.toggleLayerVisibility(layer) }
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = layer.label,
-                                    fontSize = 11.sp,
-                                    color = if (layer == TileLayerKind.COLLISION && isSelected) Color(0xFFFCA5A5) else Color.Unspecified
-                                )
-                            }
+                        val accentBg = when {
+                            layer == TileLayerKind.COLLISION && isSelected -> Color(0xFF7F1D1D)
+                            isSelected -> Color(0xFF0369A1)
+                            else -> Color(0xFF0F172A)
+                        }
+                        val accentBorder = when {
+                            layer == TileLayerKind.COLLISION && isSelected -> Color(0xFFF87171)
+                            isSelected -> Color(0xFF38BDF8)
+                            else -> Color(0xFF1E293B)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accentBg)
+                                .border(1.dp, accentBorder, RoundedCornerShape(8.dp))
+                                .clickable { vm.selectActiveLayer(layer) }
+                                .padding(horizontal = 6.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = layer.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (layer == TileLayerKind.COLLISION && isSelected) Color(0xFFFCA5A5) else Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = "Toggle ${layer.label}",
+                                tint = if (isVisible) Color(0xFFE2E8F0) else Color(0xFF64748B),
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .clickable { vm.toggleLayerVisibility(layer) }
+                            )
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF064E3B))
+                            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable(onClick = vm::togglePlayTestMode)
+                    ) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = "Play Test Map",
+                            tint = Color(0xFF34D399),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    FilterChip(
-                        selected = state.autoTileEnabled,
-                        onClick = vm::toggleAutoTile,
-                        leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Auto-Tile", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = state.isPlayTestMode,
-                        onClick = vm::togglePlayTestMode,
-                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Play Test", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { showClearMapConfirm = true },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.DeleteSweep,
-                                contentDescription = "Clear All Map",
-                                tint = Color(0xFFF87171),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        label = { Text("Clear All", fontSize = 11.sp, color = Color(0xFFF87171)) }
-                    )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x22EF4444))
+                            .border(1.dp, Color(0x88EF4444), RoundedCornerShape(8.dp))
+                            .clickable { showClearMapConfirm = true }
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteSweep,
+                            contentDescription = "Clear Entire Map",
+                            tint = Color(0xFFF87171),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
@@ -508,7 +542,7 @@ fun TilemapScreen(
                 }
                 }
 
-                // Docked uncropped tool & tile strip
+                // Compact bottom dock for maximum full-screen map editing; extra options expand in drawer
                 Surface(
                     color = Color(0xFF0F172A),
                     shape = RoundedCornerShape(14.dp),
@@ -519,138 +553,199 @@ fun TilemapScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FlowRow(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             TileToolMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = state.toolMode == mode,
-                                    onClick = { vm.selectTool(mode) },
-                                    label = { Text(mode.label, fontSize = 11.sp) }
-                                )
-                            }
-                            FilterChip(
-                                selected = state.brushRotationSteps > 0,
-                                onClick = vm::rotateBrush90,
-                                leadingIcon = { Icon(Icons.Default.RotateRight, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                label = { Text("${state.brushRotationSteps * 90}°", fontSize = 11.sp) }
-                            )
-                            FilterChip(
-                                selected = state.showGrid,
-                                onClick = vm::toggleGrid,
-                                leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                label = { Text("Grid", fontSize = 11.sp) }
-                            )
-                            listOf(8, 12, 16).forEach { size ->
-                                FilterChip(
-                                    selected = state.gridSize == size,
-                                    onClick = { vm.setGridSize(size) },
-                                    label = { Text("${size}×${size}", fontSize = 11.sp) }
-                                )
-                            }
-                            FilterChip(
-                                selected = false,
-                                onClick = { showClearMapConfirm = true },
-                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFF87171)) },
-                                label = { Text("Clear", fontSize = 11.sp, color = Color(0xFFFCA5A5)) }
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = { jsonExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.json") },
-                                label = { Text("JSON", fontSize = 11.sp) }
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = { tscnExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.tscn") },
-                                label = { Text("Godot .TSCN", fontSize = 11.sp) }
-                            )
-                        }
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            FilterChip(
-                                selected = false,
-                                onClick = vm::synthesizeBiomeFromSelectedTile,
-                                leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFACC15)) },
-                                label = { Text("Biome from Tile", fontSize = 11.sp, color = Color(0xFFFACC15), maxLines = 1, softWrap = false) }
-                            )
-                            AutoBiomeTheme.entries.forEach { theme ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { vm.applyBiomeTheme(theme) },
-                                    label = { Text(theme.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
-                                )
-                            }
-                            FilterChip(
-                                selected = state.bossConfig.bossSpriteTileId != null &&
-                                    state.bossConfig.bossSpriteTileId == state.selectedTileId,
-                                onClick = vm::toggleSelectedSpriteAsBoss,
-                                label = {
+                                val selected = state.toolMode == mode
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) Color(0xFF0EA5E9) else Color(0xFF1E293B))
+                                        .clickable { vm.selectTool(mode) }
+                                        .padding(vertical = 7.dp)
+                                ) {
                                     Text(
-                                        text = if (state.bossConfig.bossSpriteTileId != null && state.bossConfig.bossSpriteTileId == state.selectedTileId) "Boss Sprite ✓" else "Tile as Boss",
+                                        text = mode.label,
                                         fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color(0xFF020617) else Color.White,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
-                            )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (state.brushRotationSteps > 0) Color(0xFF0369A1) else Color(0xFF1E293B))
+                                    .clickable(onClick = vm::rotateBrush90)
+                                    .padding(horizontal = 6.dp, vertical = 7.dp)
+                            ) {
+                                Icon(Icons.Default.RotateRight, contentDescription = "Rotate Tile 90°", tint = Color.White, modifier = Modifier.size(13.dp))
+                                Text("${state.brushRotationSteps * 90}°", fontSize = 10.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (mapToolsExpanded) Color(0xFF0369A1) else Color(0xFF1E293B))
+                                    .border(1.dp, if (mapToolsExpanded) Color(0xFF38BDF8) else Color(0xFF334155), RoundedCornerShape(8.dp))
+                                    .clickable { mapToolsExpanded = !mapToolsExpanded }
+                                    .padding(horizontal = 7.dp, vertical = 7.dp)
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = "Map Tools", tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
+                                Icon(
+                                    imageVector = if (mapToolsExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                    contentDescription = "Toggle Map Tools",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
                         }
 
-                        Text(
-                            text = if (state.activeLayer == TileLayerKind.COLLISION) {
-                                "Collision Active — Tap or drag cells to toggle solid walls"
-                            } else {
-                                "Tile Palette (${state.activeLayer.label} Layer)"
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (state.activeLayer == TileLayerKind.COLLISION) Color(0xFFFCA5A5) else Color(0xFF94A3B8)
-                        )
-
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        AnimatedVisibility(
+                            visible = mapToolsExpanded,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
                         ) {
-                            items(state.palette, key = { it.id }) { entry ->
-                                val selected = state.selectedTileId == entry.id
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier
-                                        .widthIn(min = 60.dp, max = 78.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) Color(0xFF1E293B) else Color(0xFF090F1D))
-                                        .border(
-                                            width = if (selected) 2.dp else 1.dp,
-                                            color = if (selected) Color(0xFF38BDF8) else Color(0xFF1E293B),
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .clickable { vm.selectTile(entry.id) }
-                                        .padding(6.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF090F1D))
+                                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Image(
-                                        bitmap = entry.bitmap.asImageBitmap(),
-                                        contentDescription = entry.name,
-                                        contentScale = ContentScale.Fit,
-                                        filterQuality = FilterQuality.None,
-                                        modifier = Modifier.size(34.dp)
+                                    FilterChip(
+                                        selected = state.autoTileEnabled,
+                                        onClick = vm::toggleAutoTile,
+                                        leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                        label = { Text("Auto-Tile", fontSize = 10.sp) }
                                     )
-                                    Text(
-                                        text = entry.name,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    FilterChip(
+                                        selected = state.showGrid,
+                                        onClick = vm::toggleGrid,
+                                        leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                        label = { Text("Grid", fontSize = 10.sp) }
                                     )
+                                    listOf(8, 12, 16).forEach { size ->
+                                        FilterChip(
+                                            selected = state.gridSize == size,
+                                            onClick = { vm.setGridSize(size) },
+                                            label = { Text("${size}×${size}", fontSize = 10.sp) }
+                                        )
+                                    }
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { jsonExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.json") },
+                                        label = { Text("JSON", fontSize = 10.sp) }
+                                    )
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { tscnExporter.launch("tilemap_${state.gridSize}x${state.gridSize}.tscn") },
+                                        label = { Text("Godot .TSCN", fontSize = 10.sp) }
+                                    )
+                                }
+
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = vm::synthesizeBiomeFromSelectedTile,
+                                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFACC15)) },
+                                        label = { Text("Biome from Tile", fontSize = 10.sp, color = Color(0xFFFACC15), maxLines = 1, softWrap = false) }
+                                    )
+                                    AutoBiomeTheme.entries.forEach { theme ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { vm.applyBiomeTheme(theme) },
+                                            label = { Text(theme.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                                        )
+                                    }
+                                    FilterChip(
+                                        selected = state.bossConfig.bossSpriteTileId != null &&
+                                            state.bossConfig.bossSpriteTileId == state.selectedTileId,
+                                        onClick = vm::toggleSelectedSpriteAsBoss,
+                                        label = {
+                                            Text(
+                                                text = if (state.bossConfig.bossSpriteTileId != null && state.bossConfig.bossSpriteTileId == state.selectedTileId) "Boss Sprite ✓" else "Tile as Boss",
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (state.activeLayer == TileLayerKind.COLLISION) {
+                            Text(
+                                text = "Collision Active — Tap or drag cells to toggle solid walls",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFCA5A5)
+                            )
+                        } else {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(state.palette, key = { it.id }) { entry ->
+                                    val selected = state.selectedTileId == entry.id
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier
+                                            .widthIn(min = 52.dp, max = 68.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (selected) Color(0xFF1E293B) else Color(0xFF090F1D))
+                                            .border(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) Color(0xFF38BDF8) else Color(0xFF1E293B),
+                                                shape = RoundedCornerShape(9.dp)
+                                            )
+                                            .clickable { vm.selectTile(entry.id) }
+                                            .padding(horizontal = 5.dp, vertical = 4.dp)
+                                    ) {
+                                        Image(
+                                            bitmap = entry.bitmap.asImageBitmap(),
+                                            contentDescription = entry.name,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                        Text(
+                                            text = entry.name,
+                                            fontSize = 9.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

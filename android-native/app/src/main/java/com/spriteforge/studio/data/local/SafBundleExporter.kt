@@ -47,7 +47,7 @@ object SafBundleExporter {
     ) = withContext(Dispatchers.IO) {
         val stream = context.contentResolver.openOutputStream(destUri)
             ?: error("Could not open SAF output stream")
-        val baseName = (project?.name ?: "spriteforge_atlas")
+        val baseName = (project?.name ?: "shilpypix_atlas")
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
         val sheetName = "${baseName}_sheet.png"
         val scaledMain = PixelRasterizer.scaleBitmapForExport(spriteSheet, exportScale)

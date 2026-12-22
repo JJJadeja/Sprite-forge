@@ -229,9 +229,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       guide: 'Native Strip Import • Pixel Art Interpolation Off'
     },
     pico8: {
-      title: 'PICO-8 & Retro Consoles',
-      desc: 'Palette is locked to 16 colors. Export 1x scale PNG to import directly with import_png or sprite grabber.',
-      guide: 'Native 128x128 PICO-8 cart compatibility'
+      title: 'Fantasy 16 & Retro Consoles',
+      desc: 'Palette is locked to 16 colors. Export 1x scale PNG to import directly into retro engines and sprite sheets.',
+      guide: 'Native 128x128 Retro Sheet Compatibility'
     },
     custom: {
       title: 'Generic Game Engine Support',

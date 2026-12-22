@@ -33,7 +33,7 @@ data class AtlasFrameMeta(
 
 @Serializable
 data class SpriteAtlasMetadata(
-    val format: String = "SpriteForgeAtlas-1.0",
+    val format: String = "ShilpyPixAtlas-1.0",
     val tileWidth: Int,
     val tileHeight: Int,
     val columns: Int,

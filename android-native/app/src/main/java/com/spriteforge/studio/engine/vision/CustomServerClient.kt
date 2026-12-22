@@ -41,8 +41,11 @@ object CustomServerClient {
         prefs: StudioPreferences
     ): CustomServerResult {
         val rawUrl = prefs.customServerUrl.trim()
-        if (rawUrl.isEmpty() || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
+        if (rawUrl.isEmpty()) {
             return CustomServerResult.Fallback("Custom Server URL not set")
+        }
+        if (!rawUrl.startsWith("https://", ignoreCase = true)) {
+            return CustomServerResult.Fallback("Custom Server URL must use https://")
         }
 
         return runCatching {

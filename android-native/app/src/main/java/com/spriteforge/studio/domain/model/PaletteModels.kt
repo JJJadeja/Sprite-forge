@@ -14,7 +14,7 @@ object BuiltInPalettes {
 
     val PICO8 = RetroPalette(
         id = "pico8",
-        name = "PICO-8",
+        name = "Fantasy 16",
         colors = hex(
             "#000000", "#1D2B53", "#7E2553", "#008751",
             "#AB5236", "#5F574F", "#C2C3C7", "#FFF1E8",
@@ -25,13 +25,13 @@ object BuiltInPalettes {
 
     val GAMEBOY = RetroPalette(
         id = "gameboy",
-        name = "GameBoy",
+        name = "Pocket Green 4",
         colors = hex("#0F380F", "#306230", "#8BAC0F", "#9BBC0F")
     )
 
     val NES = RetroPalette(
         id = "nes",
-        name = "NES Classic",
+        name = "8-Bit Retro 24",
         colors = hex(
             "#000000", "#FCFCFC", "#F8F8F8", "#BCBCBC",
             "#7C7C7C", "#A4E4FC", "#3CBCFC", "#0078F8",
@@ -44,7 +44,7 @@ object BuiltInPalettes {
 
     val ENDESGA32 = RetroPalette(
         id = "endesga32",
-        name = "Endesga 32",
+        name = "Indie 32",
         colors = hex(
             "#BE4A2F", "#D77643", "#EAD4AA", "#E4A672", "#B86F56", "#733E39", "#3E2731", "#A22633",
             "#E43B44", "#F77622", "#FEAE34", "#FEE761", "#63C74D", "#3E8948", "#265C42", "#193C3E",

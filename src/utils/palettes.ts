@@ -7,7 +7,7 @@ export interface PalettePreset {
 
 export const PRESET_PALETTES: PalettePreset[] = [
   {
-    name: 'PICO-8 Classic',
+    name: 'Fantasy 16',
     id: 'pico-8',
     description: 'Iconic 16-color fantasy console palette',
     colors: [
@@ -18,7 +18,7 @@ export const PRESET_PALETTES: PalettePreset[] = [
     ]
   },
   {
-    name: 'Endesga 32',
+    name: 'Indie 32',
     id: 'endesga-32',
     description: 'Rich versatile palette for indie games & characters',
     colors: [
@@ -41,7 +41,7 @@ export const PRESET_PALETTES: PalettePreset[] = [
     ]
   },
   {
-    name: 'GameBoy Retro',
+    name: 'Pocket Green 4',
     id: 'gameboy',
     description: 'Original 4-shade phosphor display',
     colors: ['#0f380f', '#306230', '#8bac0f', '#9bbc0f']
