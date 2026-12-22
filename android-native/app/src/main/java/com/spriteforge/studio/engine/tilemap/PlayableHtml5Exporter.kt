@@ -2,6 +2,7 @@ package com.spriteforge.studio.engine.tilemap
 
 import android.graphics.Bitmap
 import android.util.Base64
+import com.spriteforge.studio.ui.tilemap.MapObjectPlacement
 import com.spriteforge.studio.ui.tilemap.TileBrushEntry
 import com.spriteforge.studio.ui.tilemap.TilePlacement
 import org.json.JSONArray
@@ -37,7 +38,10 @@ object PlayableHtml5Exporter {
         heroFrameDelayMs: Int,
         bossConfig: BossPatternConfig,
         weatherMode: LivingWeatherMode = LivingWeatherMode.FIREFLIES,
-        livingTurfEnabled: Boolean = true
+        livingTurfEnabled: Boolean = true,
+        gridHeight: Int = gridSize,
+        overheadCells: List<TilePlacement?> = emptyList(),
+        objects: List<MapObjectPlacement> = emptyList()
     ): String {
         val tileUrls = JSONObject()
         palette.forEach { entry ->
@@ -49,20 +53,32 @@ object PlayableHtml5Exporter {
             heroUrls.put(bitmapToDataUrl(bmp))
         }
 
-        val groundJson = JSONArray()
-        groundCells.forEach { p ->
-            if (p == null) groundJson.put(JSONObject.NULL)
-            else groundJson.put(JSONObject().put("id", p.tileId).put("rot", p.rotationSteps and 3))
+        fun encodeCells(cells: List<TilePlacement?>): JSONArray {
+            val arr = JSONArray()
+            cells.forEach { p ->
+                if (p == null) arr.put(JSONObject.NULL)
+                else arr.put(
+                    JSONObject()
+                        .put("id", p.tileId)
+                        .put("rot", p.rotationSteps and 3)
+                        .put("fx", p.flipX)
+                        .put("fy", p.flipY)
+                )
+            }
+            return arr
         }
 
-        val propJson = JSONArray()
-        propCells.forEach { p ->
-            if (p == null) propJson.put(JSONObject.NULL)
-            else propJson.put(JSONObject().put("id", p.tileId).put("rot", p.rotationSteps and 3))
-        }
+        val groundJson = encodeCells(groundCells)
+        val propJson = encodeCells(propCells)
+        val overheadJson = encodeCells(overheadCells)
 
         val colJson = JSONArray()
         collisionCells.forEach { colJson.put(it) }
+
+        val objJson = JSONArray()
+        objects.forEach { o ->
+            objJson.put(JSONObject().put("type", o.type.name).put("x", o.x).put("y", o.y))
+        }
 
         val cardsJson = JSONArray()
         bossConfig.cards.forEach { c ->
@@ -78,6 +94,7 @@ object PlayableHtml5Exporter {
         val configJson = JSONObject()
             .put("title", title)
             .put("gridSize", gridSize)
+            .put("gridHeight", gridHeight)
             .put("heroName", heroName)
             .put("heroDirs", heroDirections.coerceAtLeast(1))
             .put("heroDelayMs", heroFrameDelayMs.coerceIn(50, 500))
@@ -89,6 +106,8 @@ object PlayableHtml5Exporter {
             .put("heroFrames", heroUrls)
             .put("ground", groundJson)
             .put("props", propJson)
+            .put("overhead", overheadJson)
+            .put("objects", objJson)
             .put("collision", colJson)
             .put(
                 "boss",
@@ -202,14 +221,17 @@ function playSfx(kind) {
   } catch (_) {}
 }
 
-const N = Math.max(4, CFG.gridSize);
+const NW = Math.max(4, CFG.gridSize);
+const NH = Math.max(4, CFG.gridHeight || CFG.gridSize);
+const N = NW;
+cv.height = Math.round(cv.width * (NH / NW));
 let px = 1.5, py = 1.5, vx = 0, vy = 0, aimX = 1, aimY = 0, facingLeft = false, dirIdx = 0;
 let dashing = false, slashTimer = 0, hitStop = 0, shake = 0, hp = 99, combo = 0, invuln = 0, clock = 0, stepTimer = 0;
 let boss = null, projectiles = [], sparks = [], victory = false;
 
 function isWall(gx, gy) {
-  if (gx < 0 || gy < 0 || gx >= N || gy >= N) return true;
-  return !!CFG.collision[gy * N + gx];
+  if (gx < 0 || gy < 0 || gx >= NW || gy >= NH) return true;
+  return !!CFG.collision[gy * NW + gx];
 }
 function collides(cx, cy) {
   const h = 0.28;
@@ -220,17 +242,39 @@ function collides(cx, cy) {
 }
 
 function findOpenTile(fromEnd) {
-  for (let i = 0; i < N * N; i++) {
-    const idx = fromEnd ? (N * N - 1 - i) : i;
-    const gx = idx % N, gy = Math.floor(idx / N);
+  const total = NW * NH;
+  for (let i = 0; i < total; i++) {
+    const idx = fromEnd ? (total - 1 - i) : i;
+    const gx = idx % NW, gy = Math.floor(idx / NW);
     if (!isWall(gx, gy)) return [gx + 0.5, gy + 0.5];
   }
-  return [N / 2, N / 2];
+  return [NW / 2, NH / 2];
+}
+
+function findObj(type) {
+  if (!CFG.objects) return null;
+  const o = CFG.objects.find(it => it.type === type);
+  return o ? [o.x + 0.5, o.y + 0.5] : null;
+}
+
+function drawTileObj(t, x, y, cell) {
+  if (!t || !tileImgs[t.id] || !tileImgs[t.id].complete) return;
+  const img = tileImgs[t.id];
+  if (!t.rot && !t.fx && !t.fy) {
+    ctx.drawImage(img, x * cell, y * cell, cell, cell);
+    return;
+  }
+  ctx.save();
+  ctx.translate((x + 0.5) * cell, (y + 0.5) * cell);
+  if (t.rot) ctx.rotate((t.rot * Math.PI) / 2);
+  if (t.fx || t.fy) ctx.scale(t.fx ? -1 : 1, t.fy ? -1 : 1);
+  ctx.drawImage(img, -cell / 2, -cell / 2, cell, cell);
+  ctx.restore();
 }
 
 function resetArena() {
-  const sp = findOpenTile(false);
-  const bp = findOpenTile(true);
+  const sp = findObj('HERO_SPAWN') || findOpenTile(false);
+  const bp = findObj('BOSS_SPAWN') || findOpenTile(true);
   px = sp[0]; py = sp[1];
   hp = 99; combo = 0; invuln = 0; slashTimer = 0; victory = false;
   projectiles = []; sparks = [];
@@ -423,33 +467,36 @@ function loop(now) {
   }
 
   // Render
-  const cell = cv.width / N;
+  const cell = cv.width / NW;
   ctx.save();
   if (shake > 0.1) ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
 
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
+  for (let y = 0; y < NH; y++) {
+    for (let x = 0; x < NW; x++) {
       ctx.fillStyle = ((x + y) & 1) === 0 ? '#141e33' : '#0e1628';
       ctx.fillRect(x * cell, y * cell, Math.ceil(cell), Math.ceil(cell));
-      const g = CFG.ground[y * N + x];
-      if (g && tileImgs[g.id] && tileImgs[g.id].complete) {
-        ctx.drawImage(tileImgs[g.id], x * cell, y * cell, cell, cell);
-      }
-      const pr = CFG.props[y * N + x];
-      if (pr && tileImgs[pr.id] && tileImgs[pr.id].complete) {
-        ctx.drawImage(tileImgs[pr.id], x * cell, y * cell, cell, cell);
-      }
+      drawTileObj(CFG.ground[y * NW + x], x, y, cell);
+      drawTileObj(CFG.props[y * NW + x], x, y, cell);
     }
   }
 
   if (CFG.torch && CFG.mood !== 'DAYLIGHT') {
     ctx.fillStyle = CFG.mood === 'SUNSET' ? 'rgba(234,88,12,0.22)' : 'rgba(4,11,26,0.52)';
     ctx.fillRect(0, 0, cv.width, cv.height);
-    const grad = ctx.createRadialGradient(px * cell, py * cell, cell * 0.3, px * cell, py * cell, cv.width * 0.42);
+    ctx.globalCompositeOperation = 'screen';
+    const grad = ctx.createRadialGradient(px * cell, py * cell, cell * 0.3, px * cell, py * cell, Math.min(cv.width, cv.height) * 0.42);
     grad.addColorStop(0, 'rgba(255,180,80,0.34)');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalCompositeOperation = 'screen';
     ctx.fillStyle = grad; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (CFG.objects) {
+      CFG.objects.filter(o => o.type === 'TORCH').forEach(t => {
+        const tx = (t.x + 0.5) * cell, ty = (t.y + 0.5) * cell;
+        const tg = ctx.createRadialGradient(tx, ty, cell * 0.15, tx, ty, cell * 2.8);
+        tg.addColorStop(0, 'rgba(251,146,60,0.45)');
+        tg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = tg; ctx.fillRect(0, 0, cv.width, cv.height);
+      });
+    }
     ctx.globalCompositeOperation = 'source-over';
   }
 
@@ -504,11 +551,20 @@ function loop(now) {
     ctx.fillRect(s.x * cell - 3, s.y * cell - 3, 6, 6);
   });
 
+  // Overhead layer rendered above Hero & Boss (roofs, tree canopies, arches)
+  if (CFG.overhead && CFG.overhead.length) {
+    for (let y = 0; y < NH; y++) {
+      for (let x = 0; x < NW; x++) {
+        drawTileObj(CFG.overhead[y * NW + x], x, y, cell);
+      }
+    }
+  }
+
   const envT = now / 1000;
   if (CFG.turf) {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const g = CFG.ground[y * N + x];
+    for (let y = 0; y < NH; y++) {
+      for (let x = 0; x < NW; x++) {
+        const g = CFG.ground[y * NW + x];
         if (g && /grass|turf|moss|forest|bush/i.test(g.id)) {
           const dist = Math.hypot(px - (x + 0.5), py - (y + 0.5));
           const push = dist < 1.3 ? ((x + 0.5 >= px ? 1 : -1) * (1.3 - dist) * 7) : 0;

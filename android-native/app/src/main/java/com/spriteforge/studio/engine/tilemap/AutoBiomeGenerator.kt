@@ -2,6 +2,8 @@ package com.spriteforge.studio.engine.tilemap
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.spriteforge.studio.ui.tilemap.MapObjectPlacement
+import com.spriteforge.studio.ui.tilemap.MapObjectType
 import com.spriteforge.studio.ui.tilemap.TileBrushEntry
 import com.spriteforge.studio.ui.tilemap.TilePlacement
 
@@ -16,7 +18,9 @@ data class AutoBiomePackResult(
     val generatedTiles: List<TileBrushEntry>,
     val groundCells: List<TilePlacement?>,
     val propCells: List<TilePlacement?>,
-    val collisionCells: List<Boolean>
+    val overheadCells: List<TilePlacement?> = emptyList(),
+    val collisionCells: List<Boolean>,
+    val objects: List<MapObjectPlacement> = emptyList()
 )
 
 /**
@@ -26,7 +30,11 @@ data class AutoBiomePackResult(
  */
 object AutoBiomeGenerator {
 
-    fun synthesizeBiomeFromTheme(theme: AutoBiomeTheme, gridSize: Int): AutoBiomePackResult {
+    fun synthesizeBiomeFromTheme(
+        theme: AutoBiomeTheme,
+        gridWidth: Int,
+        gridHeight: Int = gridWidth
+    ): AutoBiomePackResult {
         val (baseRgb, hiRgb, wallRgb, wallTopRgb, accentRgb) = when (theme) {
             AutoBiomeTheme.MEADOW -> arrayOf(0xFF228B4E.toInt(), 0xFF38D399.toInt(), 0xFF475569.toInt(), 0xFF94A3B8.toInt(), 0xFF38BDF8.toInt())
             AutoBiomeTheme.DUNGEON -> arrayOf(0xFF242D42.toInt(), 0xFF475569.toInt(), 0xFF0F172A.toInt(), 0xFF64748B.toInt(), 0xFFF59E0B.toInt())
@@ -41,14 +49,16 @@ object AutoBiomeGenerator {
             wallBase = wallRgb,
             wallHi = wallTopRgb,
             accentColor = accentRgb,
-            gridSize = gridSize
+            gridWidth = gridWidth,
+            gridHeight = gridHeight
         )
     }
 
     fun synthesizeBiomeFromSeedBitmap(
         seedName: String,
         seedBitmap: Bitmap,
-        gridSize: Int
+        gridWidth: Int,
+        gridHeight: Int = gridWidth
     ): AutoBiomePackResult {
         val w = seedBitmap.width.coerceAtLeast(1)
         val h = seedBitmap.height.coerceAtLeast(1)
@@ -75,7 +85,8 @@ object AutoBiomeGenerator {
             wallBase = wallBase,
             wallHi = wallHi,
             accentColor = accent,
-            gridSize = gridSize
+            gridWidth = gridWidth,
+            gridHeight = gridHeight
         )
     }
 
@@ -87,7 +98,8 @@ object AutoBiomeGenerator {
         wallBase: Int,
         wallHi: Int,
         accentColor: Int,
-        gridSize: Int
+        gridWidth: Int,
+        gridHeight: Int
     ): AutoBiomePackResult {
         val sz = 16
         val floorTile = TileBrushEntry(
@@ -123,17 +135,21 @@ object AutoBiomeGenerator {
             isBuiltIn = false
         )
 
-        val n = gridSize.coerceIn(8, 16)
-        val ground = MutableList<TilePlacement?>(n * n) { null }
-        val props = MutableList<TilePlacement?>(n * n) { null }
-        val collision = MutableList(n * n) { false }
+        val gw = gridWidth.coerceIn(8, 64)
+        val gh = gridHeight.coerceIn(8, 64)
+        val total = gw * gh
+        val ground = MutableList<TilePlacement?>(total) { null }
+        val props = MutableList<TilePlacement?>(total) { null }
+        val overhead = List<TilePlacement?>(total) { null }
+        val collision = MutableList(total) { false }
+        val objects = ArrayList<MapObjectPlacement>()
 
-        for (y in 0 until n) {
-            for (x in 0 until n) {
-                val idx = y * n + x
-                val isBorder = (x == 0 || y == 0 || x == n - 1 || y == n - 1) && !(x == n / 2 && y == n - 1)
-                val isCornerPillar = (x == 2 && y == 2) || (x == n - 3 && y == 2)
-                val isStream = y == n / 2 && x != n / 2 && x in 1 until (n - 1)
+        for (y in 0 until gh) {
+            for (x in 0 until gw) {
+                val idx = y * gw + x
+                val isBorder = (x == 0 || y == 0 || x == gw - 1 || y == gh - 1) && !(x == gw / 2 && y == gh - 1)
+                val isCornerPillar = (x == 2 && y == 2) || (x == gw - 3 && y == 2)
+                val isStream = y == gh / 2 && x != gw / 2 && x in 1 until (gw - 1)
 
                 when {
                     isBorder || isCornerPillar -> {
@@ -150,24 +166,29 @@ object AutoBiomeGenerator {
             }
         }
 
-        // Add atmospheric brazier props near pillars
-        val propSpots = listOf(1 to 1, (n - 2) to 1, 1 to (n - 2), (n - 2) to (n - 2))
-        for ((px, py) in propSpots) {
-            if (px in 1 until n - 1 && py in 1 until n - 1) {
-                props[py * n + px] = TilePlacement(beaconTile.id, 0, -1)
+        // Add atmospheric brazier props + dynamic torch light objects near corners
+        val propSpots = listOf(1 to 1, (gw - 2) to 1, 1 to (gh - 2), (gw - 2) to (gh - 2))
+        propSpots.forEachIndexed { idx, (px, py) ->
+            if (px in 1 until gw - 1 && py in 1 until gh - 1) {
+                props[py * gw + px] = TilePlacement(beaconTile.id, 0, -1)
+                objects.add(MapObjectPlacement("biome_torch_$idx", MapObjectType.TORCH, px, py))
             }
         }
 
+        // Place default Hero & Boss spawns
+        objects.add(MapObjectPlacement("biome_hero", MapObjectType.HERO_SPAWN, (gw / 2).coerceIn(1, gw - 2), (gh - 2).coerceIn(1, gh - 2)))
+        objects.add(MapObjectPlacement("biome_boss", MapObjectType.BOSS_SPAWN, (gw / 2).coerceIn(1, gw - 2), (gh / 4).coerceIn(1, gh - 2)))
+
         // Compute 4-bit autoMasks across ground
-        for (y in 0 until n) {
-            for (x in 0 until n) {
-                val i = y * n + x
+        for (y in 0 until gh) {
+            for (x in 0 until gw) {
+                val i = y * gw + x
                 val c = ground[i] ?: continue
                 var mask = 0
-                if (y > 0 && ground[(y - 1) * n + x]?.tileId == c.tileId) mask = mask or 1
-                if (x < n - 1 && ground[y * n + (x + 1)]?.tileId == c.tileId) mask = mask or 2
-                if (y < n - 1 && ground[(y + 1) * n + x]?.tileId == c.tileId) mask = mask or 4
-                if (x > 0 && ground[y * n + (x - 1)]?.tileId == c.tileId) mask = mask or 8
+                if (y > 0 && ground[(y - 1) * gw + x]?.tileId == c.tileId) mask = mask or 1
+                if (x < gw - 1 && ground[y * gw + (x + 1)]?.tileId == c.tileId) mask = mask or 2
+                if (y < gh - 1 && ground[(y + 1) * gw + x]?.tileId == c.tileId) mask = mask or 4
+                if (x > 0 && ground[y * gw + (x - 1)]?.tileId == c.tileId) mask = mask or 8
                 ground[i] = c.copy(autoMask = mask)
             }
         }
@@ -176,7 +197,9 @@ object AutoBiomeGenerator {
             generatedTiles = listOf(floorTile, pathTile, cliffTile, beaconTile),
             groundCells = ground,
             propCells = props,
-            collisionCells = collision
+            overheadCells = overhead,
+            collisionCells = collision,
+            objects = objects
         )
     }
 

@@ -154,50 +154,68 @@ fun TilemapPlaySandbox(
     onTogglePhase2Enrage: () -> Unit,
     onExportHtml5Game: () -> Unit,
     onExitPlayTest: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gridWidth: Int = gridSize,
+    gridHeight: Int = gridSize,
+    overheadCells: List<TilePlacement?> = emptyList(),
+    showOverhead: Boolean = true,
+    objects: List<MapObjectPlacement> = emptyList()
 ) {
     BackHandler(enabled = true) {
         onExitPlayTest()
     }
+    val mapW = gridWidth.coerceAtLeast(1)
+    val mapH = gridHeight.coerceAtLeast(1)
 
-    val initialSpawn = remember(gridSize, collisionCells) {
-        var sx = gridSize / 2f + 0.5f
-        var sy = gridSize / 2f + 0.5f
-        outer@ for (y in 0 until gridSize) {
-            for (x in 0 until gridSize) {
-                if (collisionCells.getOrNull(y * gridSize + x) != true) {
-                    sx = x + 0.5f
-                    sy = y + 0.5f
-                    break@outer
-                }
-            }
-        }
-        sx to sy
-    }
-
-    val initialActors = remember(gridSize, collisionCells, initialSpawn, bossConfig.archetype) {
-        val found = ArrayList<SandboxActor>(3)
-        val wantCount = if (bossConfig.isDummyOnly) 2 else 1
-        val maxHp = bossConfig.archetype.maxHp
-        for (y in gridSize - 2 downTo 1) {
-            for (x in gridSize - 2 downTo 1) {
-                if (collisionCells.getOrNull(y * gridSize + x) != true) {
-                    val cx = x + 0.5f
-                    val cy = y + 0.5f
-                    if (hypot(cx - initialSpawn.first, cy - initialSpawn.second) >= 2.2f) {
-                        if (found.none { hypot(cx - it.x, cy - it.y) < 2.2f }) {
-                            found += SandboxActor(cx, cy, hp = maxHp, maxHp = maxHp)
-                            if (found.size >= wantCount) break
-                        }
+    val initialSpawn = remember(mapW, mapH, collisionCells, objects) {
+        val heroMarker = objects.firstOrNull { it.type == MapObjectType.HERO_SPAWN }
+        if (heroMarker != null) {
+            (heroMarker.x + 0.5f) to (heroMarker.y + 0.5f)
+        } else {
+            var sx = mapW / 2f + 0.5f
+            var sy = mapH / 2f + 0.5f
+            outer@ for (y in 0 until mapH) {
+                for (x in 0 until mapW) {
+                    if (collisionCells.getOrNull(y * mapW + x) != true) {
+                        sx = x + 0.5f
+                        sy = y + 0.5f
+                        break@outer
                     }
                 }
             }
-            if (found.size >= wantCount) break
+            sx to sy
+        }
+    }
+
+    val initialActors = remember(mapW, mapH, collisionCells, initialSpawn, bossConfig.archetype, objects) {
+        val found = ArrayList<SandboxActor>(3)
+        val wantCount = if (bossConfig.isDummyOnly) 2 else 1
+        val maxHp = bossConfig.archetype.maxHp
+        val bossMarker = objects.firstOrNull { it.type == MapObjectType.BOSS_SPAWN }
+        if (bossMarker != null) {
+            found += SandboxActor(bossMarker.x + 0.5f, bossMarker.y + 0.5f, hp = maxHp, maxHp = maxHp)
+        }
+        if (found.size < wantCount) {
+            for (y in mapH - 2 downTo 1) {
+                for (x in mapW - 2 downTo 1) {
+                    if (collisionCells.getOrNull(y * mapW + x) != true) {
+                        val cx = x + 0.5f
+                        val cy = y + 0.5f
+                        if (hypot(cx - initialSpawn.first, cy - initialSpawn.second) >= 2.2f) {
+                            if (found.none { hypot(cx - it.x, cy - it.y) < 2.2f }) {
+                                found += SandboxActor(cx, cy, hp = maxHp, maxHp = maxHp)
+                                if (found.size >= wantCount) break
+                            }
+                        }
+                    }
+                }
+                if (found.size >= wantCount) break
+            }
         }
         if (found.isEmpty()) {
             found += SandboxActor(
-                x = (gridSize - 1.5f).coerceAtLeast(1.5f),
-                y = (gridSize / 2f + 0.5f),
+                x = (mapW - 1.5f).coerceAtLeast(1.5f),
+                y = (mapH / 2f + 0.5f),
                 hp = maxHp,
                 maxHp = maxHp
             )
@@ -205,8 +223,8 @@ fun TilemapPlaySandbox(
         found
     }
 
-    var playerX by remember(gridSize) { mutableFloatStateOf(initialSpawn.first) }
-    var playerY by remember(gridSize) { mutableFloatStateOf(initialSpawn.second) }
+    var playerX by remember(mapW, mapH, objects) { mutableFloatStateOf(initialSpawn.first) }
+    var playerY by remember(mapW, mapH, objects) { mutableFloatStateOf(initialSpawn.second) }
     var inputVecX by remember { mutableFloatStateOf(0f) }
     var inputVecY by remember { mutableFloatStateOf(0f) }
     var aimDirX by remember { mutableFloatStateOf(1f) }
@@ -228,25 +246,25 @@ fun TilemapPlaySandbox(
     var arenaResultBanner by remember { mutableStateOf<String?>(null) }
     var showFxBossSheet by remember { mutableStateOf(false) }
 
-    val actors = remember(gridSize, initialActors) {
+    val actors = remember(mapW, mapH, initialActors) {
         mutableStateListOf<SandboxActor>().apply { addAll(initialActors) }
     }
-    val projectiles = remember(gridSize, bossConfig.archetype) {
+    val projectiles = remember(mapW, mapH, bossConfig.archetype) {
         mutableStateListOf<SandboxProjectile>()
     }
     val sparks = remember { mutableStateListOf<SandboxSpark>() }
 
     fun collidesAt(nx: Float, ny: Float): Boolean {
         val half = 0.28f
-        if (nx - half < 0f || nx + half > gridSize.toFloat()) return true
-        if (ny - half < 0f || ny + half > gridSize.toFloat()) return true
-        val minGx = floor((nx - half).toDouble()).toInt().coerceIn(0, gridSize - 1)
-        val maxGx = floor((nx + half).toDouble()).toInt().coerceIn(0, gridSize - 1)
-        val minGy = floor((ny - half).toDouble()).toInt().coerceIn(0, gridSize - 1)
-        val maxGy = floor((ny + half).toDouble()).toInt().coerceIn(0, gridSize - 1)
+        if (nx - half < 0f || nx + half > mapW.toFloat()) return true
+        if (ny - half < 0f || ny + half > mapH.toFloat()) return true
+        val minGx = floor((nx - half).toDouble()).toInt().coerceIn(0, mapW - 1)
+        val maxGx = floor((nx + half).toDouble()).toInt().coerceIn(0, mapW - 1)
+        val minGy = floor((ny - half).toDouble()).toInt().coerceIn(0, mapH - 1)
+        val maxGy = floor((ny + half).toDouble()).toInt().coerceIn(0, mapH - 1)
         for (gy in minGy..maxGy) {
             for (gx in minGx..maxGx) {
-                if (collisionCells.getOrNull(gy * gridSize + gx) == true) return true
+                if (collisionCells.getOrNull(gy * mapW + gx) == true) return true
             }
         }
         return false
@@ -532,7 +550,7 @@ fun TilemapPlaySandbox(
                     val nl = p.life - dt
                     val gx = floor(nx.toDouble()).toInt()
                     val gy = floor(ny.toDouble()).toInt()
-                    val hitWall = gx !in 0 until gridSize || gy !in 0 until gridSize || collisionCells.getOrNull(gy * gridSize + gx) == true
+                    val hitWall = gx !in 0 until mapW || gy !in 0 until mapH || collisionCells.getOrNull(gy * mapW + gx) == true
                     if (nl <= 0f || hitWall) {
                         projectiles.removeAt(i)
                         continue
@@ -632,7 +650,7 @@ fun TilemapPlaySandbox(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Test · $heroName (${gridSize}×${gridSize})",
+                text = "Test · $heroName (${mapW}×${mapH})",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF38BDF8),
@@ -761,11 +779,13 @@ fun TilemapPlaySandbox(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            val arenaSide = min(maxWidth, maxHeight)
+            val fitScale = min(maxWidth.value / mapW.toFloat(), maxHeight.value / mapH.toFloat())
+            val arenaW = (fitScale * mapW).dp
+            val arenaH = (fitScale * mapH).dp
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(arenaSide)
+                    .size(width = arenaW, height = arenaH)
                     .offset(x = shakeOffX.dp, y = shakeOffY.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF070C18))
@@ -773,14 +793,13 @@ fun TilemapPlaySandbox(
                     .padding(6.dp)
             ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val n = gridSize.coerceAtLeast(1)
-                val cellW = size.width / n
-                val cellH = size.height / n
+                val cellW = size.width / mapW
+                val cellH = size.height / mapH
 
                 val checkLight = Color(0xFF141E33)
                 val checkDark = Color(0xFF0E1628)
-                for (y in 0 until n) {
-                    for (x in 0 until n) {
+                for (y in 0 until mapH) {
+                    for (x in 0 until mapW) {
                         drawRect(
                             color = if (((x + y) and 1) == 0) checkLight else checkDark,
                             topLeft = Offset(x * cellW, y * cellH),
@@ -789,16 +808,16 @@ fun TilemapPlaySandbox(
                     }
                 }
 
-                if (showGround) drawTileLayer(groundCells, n, cellW, cellH, imagePalette)
-                if (showProps) drawTileLayer(propCells, n, cellW, cellH, imagePalette)
+                if (showGround) drawTileLayer(groundCells, mapW, mapH, cellW, cellH, imagePalette)
+                if (showProps) drawTileLayer(propCells, mapW, mapH, cellW, cellH, imagePalette)
 
                 // Engine #4: Living Interactive Turf & Water Ripples (bends away from hero / slash!)
                 if (livingTurfEnabled) {
                     val bladeH = (cellH * 0.28f).coerceIn(4f, 14f)
                     val bladeW = (cellW * 0.08f).coerceIn(1.5f, 3.5f)
-                    for (ty in 0 until n) {
-                        for (tx in 0 until n) {
-                            val idx = ty * n + tx
+                    for (ty in 0 until mapH) {
+                        for (tx in 0 until mapW) {
+                            val idx = ty * mapW + tx
                             val gId = groundCells.getOrNull(idx)?.tileId
                             val pId = propCells.getOrNull(idx)?.tileId
                             val isGrass = LivingWeatherEngine.isFoliageTileId(gId) || LivingWeatherEngine.isFoliageTileId(pId)
@@ -870,14 +889,32 @@ fun TilemapPlaySandbox(
                         center = Offset(pxCenter, pyCenter),
                         blendMode = BlendMode.Screen
                     )
+                    // Dynamic light glow on placed TORCH objects
+                    objects.forEach { obj ->
+                        if (obj.type == MapObjectType.TORCH) {
+                            val tx = (obj.x + 0.5f) * cellW
+                            val ty = (obj.y + 0.5f) * cellH
+                            val tr = maxOf(cellW, cellH) * 2.8f * pulse
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0x88FB923C), Color(0x28F59E0B), Color.Transparent),
+                                    center = Offset(tx, ty),
+                                    radius = tr
+                                ),
+                                radius = tr,
+                                center = Offset(tx, ty),
+                                blendMode = BlendMode.Screen
+                            )
+                        }
+                    }
                 }
 
                 if (showCollision) {
                     val solidFill = Color(0x55EF4444)
                     val solidStroke = Color(0xAAFCA5A5)
-                    for (y in 0 until n) {
-                        for (x in 0 until n) {
-                            if (collisionCells.getOrNull(y * n + x) == true) {
+                    for (y in 0 until mapH) {
+                        for (x in 0 until mapW) {
+                            if (collisionCells.getOrNull(y * mapW + x) == true) {
                                 val left = x * cellW
                                 val top = y * cellH
                                 drawRect(
@@ -1047,6 +1084,11 @@ fun TilemapPlaySandbox(
                     )
                 }
 
+                // Overhead layer drawn ABOVE hero & actors (roofs, tree tops, arches, bridges)
+                if (showOverhead && overheadCells.isNotEmpty()) {
+                    drawTileLayer(overheadCells, mapW, mapH, cellW, cellH, imagePalette)
+                }
+
                 // Engine #4: Living Weather Particles overlay (Fireflies, Rain & Splash, Snow, Embers)
                 when (weatherMode) {
                     LivingWeatherMode.NONE -> Unit
@@ -1107,8 +1149,8 @@ fun TilemapPlaySandbox(
                 }
             }
 
-            val gx = floor(playerX.toDouble()).toInt().coerceIn(0, gridSize - 1)
-            val gy = floor(playerY.toDouble()).toInt().coerceIn(0, gridSize - 1)
+            val gx = floor(playerX.toDouble()).toInt().coerceIn(0, mapW - 1)
+            val gy = floor(playerY.toDouble()).toInt().coerceIn(0, mapH - 1)
             Text(
                 text = "Tile ($gx,$gy) · ${if (isCollidingWall) "WALL" else if (slashTimerSec > 0f) "SLASH!" else if (leadCard != null) leadCard.badge else if (isDashing) "DASH" else "WALK"}",
                 fontSize = 10.sp,
